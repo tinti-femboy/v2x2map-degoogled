@@ -44,7 +44,7 @@
     <string name="map_dl_started">Map download starting…</string>
     <string name="map_dl_done">Map download finished</string>
     <string name="map_dl_progress">Map download: %1$d / %2$d</string>
-    <string name="map_dl_unsupported">This tile source does not allow bulk download. Pan and zoom around to fill the cache automatically.</string>
+    <string name="map_dl_unsupported">Map not ready yet. Wait for the base map to load, then try again.</string>
 
     <string name="follow_section">Auto-follow</string>
     <string name="follow_label">Centre map automatically while moving</string>
@@ -84,11 +84,7 @@
 
     <!-- Map layers -->
     <string name="map_layer_title">Map layer</string>
-    <string name="map_layer_standard">Standard (OpenStreetMap)</string>
-    <string name="map_layer_dark">Dark (CartoDB)</string>
-    <string name="map_layer_satellite">Satellite (Esri)</string>
-    <string name="map_layer_transport">Public transport (ÖPNV)</string>
-    <string name="map_layer_humanitarian">Humanitarian (HOT)</string>
+    <string name="map_styles_failed">Could not load map styles from the server</string>
 
     <!-- MQTT filter -->
     <string name="mqtt_filter_btn">Configure message type filter…</string>
@@ -216,10 +212,9 @@
     <string name="about_version">Version %1$s (build %2$d)</string>
     <string name="about_blurb">Open-source receiver and live map for ITS-G5 (V2X) vehicle and infrastructure data. Hardware: ESP32-C5 sniffer + USB and BLE bridge.</string>
     <string name="about_licenses_header">Open-source libraries</string>
-    <string name="about_license_osmdroid">OSMdroid — Apache License 2.0</string>
+    <string name="about_license_osmdroid">MapLibre Native — BSD 2-Clause; map data © OpenStreetMap contributors (ODbL)</string>
     <string name="about_license_mik3y">usb-serial-for-android — MIT License</string>
     <string name="about_license_paho">Eclipse Paho MQTT Client — EPL 2.0</string>
-    <string name="about_license_play_services">Play Services Location — Apache 2.0</string>
     <string name="about_license_material">Android Material Components — Apache 2.0</string>
     <string name="about_license_flexbox">FlexboxLayout — Apache 2.0</string>
     <string name="about_license_kotlin">Kotlin Standard Library &amp; Coroutines — Apache 2.0</string>

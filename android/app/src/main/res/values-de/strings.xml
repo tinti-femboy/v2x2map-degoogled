@@ -42,7 +42,7 @@
     <string name="map_dl_started">Karten-Download startet …</string>
     <string name="map_dl_done">Karten-Download fertig</string>
     <string name="map_dl_progress">Karten-Download: %1$d / %2$d</string>
-    <string name="map_dl_unsupported">Diese Tile-Quelle erlaubt keinen Bulk-Download. Panne/zoom durch die Karte, dann füllt sich der Cache von selbst.</string>
+    <string name="map_dl_unsupported">Karte noch nicht bereit. Warte, bis die Basiskarte geladen ist, und versuche es erneut.</string>
 
     <!-- Auto-follow -->
     <string name="follow_section">Auto-Follow</string>
@@ -90,11 +90,7 @@
 
     <!-- Map layers -->
     <string name="map_layer_title">Kartenebene</string>
-    <string name="map_layer_standard">Standard (OpenStreetMap)</string>
-    <string name="map_layer_dark">Dunkel (CartoDB)</string>
-    <string name="map_layer_satellite">Satellit (Esri)</string>
-    <string name="map_layer_transport">Öffentlicher Verkehr (ÖPNV)</string>
-    <string name="map_layer_humanitarian">Humanitär (HOT)</string>
+    <string name="map_styles_failed">Kartenstile konnten nicht vom Server geladen werden</string>
 
     <!-- Display section -->
     <string name="display_section">Anzeige</string>

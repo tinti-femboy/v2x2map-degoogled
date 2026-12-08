@@ -54,7 +54,7 @@ The board supports 5.9 GHz IEEE 802.11p; the firmware drives it as a sniffer and
 
 | Feature | Description |
 |---|---|
-| **Live map** | 5 switchable tile layers: Standard, Dark, Satellite, ÖPNV, Humanitarian |
+| **Live map** | MapLibre Native vector map (OpenStreetMap data from basemap.netzkarte.app), styles picked from the server; no Google dependencies |
 | **Grouped frame log** | One row per station (MAC); expandable to last 20 frames; shows type icon, speed, distance, 🔒/🔓 secured |
 | **CAM markers** | One marker per vehicle, updated in-place with baked-in heading + speed label |
 | **Compass mode** | Bearing-up FAB rotates the map to keep your heading at the top |
@@ -62,7 +62,7 @@ The board supports 5.9 GHz IEEE 802.11p; the firmware drives it as a sniffer and
 | **Auto-follow** | Map pans with you; zoom stays as set |
 | **Geiger-counter mode** | Audio + haptic tick on every frame, distinct beep + buzz on DENM hazard |
 | **BLE + USB auto-reconnect** | Exponential-backoff reconnect on cable pull or BT drop — no user interaction |
-| **Offline maps** | OSMdroid tile cache up to 600 MB |
+| **Offline maps** | MapLibre offline regions + tile cache up to 600 MB |
 | **PCAP recording** | One tap records to standard `.pcap`; open directly in Wireshark (link type 105 = IEEE 802.11) |
 | **Multi-broker MQTT** | One input field per broker, add/remove with + / 🗑; per-type message filter |
 | **i18n** | English default, German for German-locale devices — all UI, errors and notifications |

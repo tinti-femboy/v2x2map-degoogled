@@ -1,0 +1,32 @@
+{
+  "version": 8,
+  "name": "V2X2MAP built-in (OSM / PMTiles)",
+  "sources": {
+    "osm": { "type": "vector", "url": "https://basemap.netzkarte.app/data/pmtiles.json",
+             "attribution": "© OpenStreetMap contributors" }
+  },
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "#f2efe9" } },
+    { "id": "earth", "type": "fill", "source": "osm", "source-layer": "earth", "paint": { "fill-color": "#f2efe9" } },
+    { "id": "landuse-green", "type": "fill", "source": "osm", "source-layer": "landuse",
+      "filter": ["in", "pmap:kind", "park", "forest", "wood", "grass", "nature_reserve", "cemetery", "recreation_ground"],
+      "paint": { "fill-color": "#cfe5b8" } },
+    { "id": "water", "type": "fill", "source": "osm", "source-layer": "water", "paint": { "fill-color": "#a5c8e8" } },
+    { "id": "buildings", "type": "fill", "source": "osm", "source-layer": "buildings", "minzoom": 14,
+      "paint": { "fill-color": "#d9d3c8", "fill-opacity": 0.8 } },
+    { "id": "roads-minor-casing", "type": "line", "source": "osm", "source-layer": "roads", "minzoom": 13,
+      "filter": ["in", "pmap:kind", "minor_road", "other", "path"],
+      "paint": { "line-color": "#c9c3b8", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 13, 1.5, 18, 14] } },
+    { "id": "roads-minor", "type": "line", "source": "osm", "source-layer": "roads", "minzoom": 13,
+      "filter": ["in", "pmap:kind", "minor_road", "other", "path"],
+      "paint": { "line-color": "#ffffff", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 13, 0.8, 18, 12] } },
+    { "id": "roads-medium", "type": "line", "source": "osm", "source-layer": "roads", "minzoom": 9,
+      "filter": ["==", "pmap:kind", "medium_road"],
+      "paint": { "line-color": "#f9d98a", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 9, 0.8, 18, 16] } },
+    { "id": "roads-major", "type": "line", "source": "osm", "source-layer": "roads",
+      "filter": ["in", "pmap:kind", "major_road", "highway"],
+      "paint": { "line-color": "#f4a460", "line-width": ["interpolate", ["exponential", 1.6], ["zoom"], 5, 0.6, 18, 20] } },
+    { "id": "boundaries", "type": "line", "source": "osm", "source-layer": "boundaries",
+      "paint": { "line-color": "#9e8fb5", "line-width": 1, "line-dasharray": [3, 2] } }
+  ]
+}

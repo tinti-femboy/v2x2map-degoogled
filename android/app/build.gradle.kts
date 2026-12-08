@@ -83,14 +83,11 @@ dependencies {
     // USB CDC/ACM serial driver
     implementation("com.github.mik3y:usb-serial-for-android:3.7.0")
 
-    // OpenStreetMap (offline-capable, no API key)
-    implementation("org.osmdroid:osmdroid-android:6.1.18")
+    // MapLibre Native (vector tiles from an OSM-based TileServer GL, offline-capable, no API key)
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
 
     // Wrapping toolbar/button row (controls overflow gracefully on narrow screens)
     implementation("com.google.android.flexbox:flexbox:3.0.0")
-
-    // Google Play Services Location for the "centre on me" button
-    implementation("com.google.android.gms:play-services-location:21.0.1")
 
     // MQTT (Paho Java client, async I/O runs on its own thread)
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")

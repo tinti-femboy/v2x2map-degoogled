@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -20,24 +22,19 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.android.gms.location.FusedLocationProviderClient
-import com.google.android.gms.location.LocationCallback
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationResult
-import com.google.android.gms.location.LocationServices
-import com.google.android.gms.location.Priority
 import org.opentrafficmap.receiver.databinding.ActivityMainBinding
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.cachemanager.CacheManager
-import org.osmdroid.tileprovider.tilesource.ITileSource
-import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.tileprovider.tilesource.XYTileSource
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.util.MapTileIndex
-import org.osmdroid.views.overlay.Polyline
-import org.osmdroid.views.overlay.mylocation.GpsMyLocationProvider
-import org.osmdroid.views.overlay.mylocation.MyLocationNewOverlay
+import org.maplibre.android.MapLibre
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.modes.RenderMode
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.offline.OfflineManager
+import org.maplibre.android.offline.OfflineRegion
+import org.maplibre.android.offline.OfflineRegionError
+import org.maplibre.android.offline.OfflineRegionStatus
+import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import java.util.LinkedList
 
 class MainActivity : AppCompatActivity() {
@@ -49,8 +46,10 @@ class MainActivity : AppCompatActivity() {
     private var bt: BluetoothController? = null
     private val mqttBridges = mutableListOf<MqttBridge>()
     private lateinit var recorder: FrameRecorder
-    private lateinit var locationOverlay: MyLocationNewOverlay
-    private lateinit var fused: FusedLocationProviderClient
+    private lateinit var locationManager: LocationManager
+    private var mapLibreMap: MapLibreMap? = null
+    private var currentStyleUrl: String? = null
+    private var locationTracking = false
     private lateinit var markers: MarkerLayer
     private lateinit var geiger: GeigerCounter
 
@@ -68,8 +67,6 @@ class MainActivity : AppCompatActivity() {
     private var defaultBtnTintBt:  ColorStateList? = null
 
     // Own GPS track
-    private val ownTrackPoints = mutableListOf<GeoPoint>()
-    private var ownTrackLine: Polyline? = null
     @Volatile private var ownTrackEnabled: Boolean = false
 
     // Compass / bearing-up mode
@@ -103,22 +100,19 @@ class MainActivity : AppCompatActivity() {
         else toast(getString(R.string.loc_perm_denied))
     }
 
-    private val locationCallback = object : LocationCallback() {
-        override fun onLocationResult(result: LocationResult) {
-            val loc = result.lastLocation ?: return
-            lastSpeedMps = if (loc.hasSpeed()) loc.speed else 0f
-            lastLocation = loc
-            if (followEnabled) followLocation(loc)
-            if (ownTrackEnabled && ::binding.isInitialized)
-                runOnUiThread { addOwnTrackPoint(GeoPoint(loc.latitude, loc.longitude)) }
-            if (::binding.isInitialized) {
-                adapter.userLocation = loc          // for distance column
-                runOnUiThread { updateSpeedOverlay(loc) }
-            }
-            if (compassMode && loc.hasBearing() && ::binding.isInitialized)
-                runOnUiThread { binding.map.mapOrientation = -loc.bearing }
-            updateSpatLight(loc)
+    private val locationListener = LocationListener { loc ->
+        lastSpeedMps = if (loc.hasSpeed()) loc.speed else 0f
+        lastLocation = loc
+        mapLibreMap?.locationComponent?.takeIf { it.isLocationComponentActivated }?.forceLocationUpdate(loc)
+        if (followEnabled) followLocation(loc)
+        if (ownTrackEnabled && ::binding.isInitialized)
+            markers.addOwnTrackPoint(loc.latitude, loc.longitude, OWN_TRACK_MAX)
+        if (::binding.isInitialized) {
+            adapter.userLocation = loc          // for distance column
+            updateSpeedOverlay(loc)
         }
+        if (compassMode && loc.hasBearing() && ::binding.isInitialized) rotateMapTo(loc.bearing)
+        updateSpatLight(loc)
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -141,31 +135,32 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupUi() {
-        Configuration.getInstance().load(applicationContext, PreferenceManager.getDefaultSharedPreferences(this))
-        Configuration.getInstance().userAgentValue = packageName
-        Configuration.getInstance().tileFileSystemCacheMaxBytes  = 600L * 1024 * 1024
-        Configuration.getInstance().tileFileSystemCacheTrimBytes = 500L * 1024 * 1024
+        MapLibre.getInstance(applicationContext)
+        OfflineManager.getInstance(applicationContext).setMaximumAmbientCacheSize(600L * 1024 * 1024, null)
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         recorder = FrameRecorder(this)
-        fused    = LocationServices.getFusedLocationProviderClient(this)
+        locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         followEnabled   = Prefs.followEnabled(this)
         ownTrackEnabled = Prefs.ownTrackEnabled(this)
         compassMode     = Prefs.compassMode(this)
-        markers = MarkerLayer(binding.map, this)
+        markers = MarkerLayer(this)
         geiger  = GeigerCounter(this)
         if (Prefs.audioFeedback(this)) geiger.start()
 
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setOnMenuItemClickListener(::onMenuItemClick)
 
-        binding.map.setTileSource(tileSourceForKey(Prefs.mapLayer(this)))
-        binding.map.setMultiTouchControls(true)
-        binding.map.controller.setZoom(6.0)
-        binding.map.controller.setCenter(GeoPoint(51.0, 10.0))
-        locationOverlay = MyLocationNewOverlay(GpsMyLocationProvider(this), binding.map)
-        binding.map.overlays.add(locationOverlay)
+        binding.map.onCreate(null)
+        binding.map.getMapAsync { map ->
+            mapLibreMap = map
+            map.cameraPosition = CameraPosition.Builder().target(LatLng(51.0, 10.0)).zoom(5.0).build()
+            map.uiSettings.isAttributionEnabled = true
+            map.uiSettings.isLogoEnabled = false
+            map.addOnMapClickListener { ll -> onMapTapped(ll) }
+            loadStartStyle()
+        }
 
         adapter = FrameLogAdapter(this) { f -> FrameDetailSheet.show(this, f) }
         binding.log.layoutManager = LinearLayoutManager(this)
@@ -206,6 +201,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!::binding.isInitialized) return
+        binding.map.onStart()
         binding.map.onResume()
         applyKeepScreenOn()
         if (followEnabled || ownTrackEnabled || compassMode) ensureLocation()
@@ -215,6 +211,12 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         if (!::binding.isInitialized) return
         binding.map.onPause()
+        binding.map.onStop()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::binding.isInitialized) binding.map.onLowMemory()
     }
 
     override fun onDestroy() {
@@ -222,8 +224,8 @@ class MainActivity : AppCompatActivity() {
         stopService(Intent(this, ReceiverForegroundService::class.java))
         usb?.stop(); bt?.stop(); stopMqtt()
         if (::recorder.isInitialized) recorder.stop()
-        if (::locationOverlay.isInitialized) locationOverlay.disableMyLocation()
-        if (::fused.isInitialized) stopLocationUpdates()
+        if (::locationManager.isInitialized) stopLocationUpdates()
+        if (::binding.isInitialized) binding.map.onDestroy()
         if (::geiger.isInitialized) geiger.stop()
         SettingsBus.liveRecorder = null
         SettingsBus.liveBtController = null
@@ -266,10 +268,7 @@ class MainActivity : AppCompatActivity() {
         SettingsBus.onOwnTrackChanged = SettingsBus.OnOwnTrackChanged { on ->
             ownTrackEnabled = on
             if (!on) {
-                ownTrackPoints.clear()
-                ownTrackLine?.let { binding.map.overlays.remove(it) }
-                ownTrackLine = null
-                binding.map.invalidate()
+                markers.clearOwnTrack()
             }
             if (on) ensureLocation()
         }
@@ -293,13 +292,9 @@ class MainActivity : AppCompatActivity() {
         totalFrames = 0
         rateWindow.clear()
         spatRsus.clear()
-        ownTrackPoints.clear()
-        ownTrackLine?.let { binding.map.overlays.remove(it) }
-        ownTrackLine = null
         binding.logStats.text    = getString(R.string.log_stats, 0, 0)
         binding.emptyLog.visibility  = View.VISIBLE
         binding.spatLight.visibility = View.GONE
-        binding.map.invalidate()
     }
 
     // ------------------------------------------ Log panel collapse
@@ -318,58 +313,71 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------ Map layers
 
-    private fun showLayerPicker() {
-        val keys   = arrayOf("MAPNIK", "DARK", "SATELLITE", "TRANSPORT", "HOT")
-        val labels = arrayOf(
-            getString(R.string.map_layer_standard),
-            getString(R.string.map_layer_dark),
-            getString(R.string.map_layer_satellite),
-            getString(R.string.map_layer_transport),
-            getString(R.string.map_layer_humanitarian)
-        )
-        val current = keys.indexOf(Prefs.mapLayer(this)).coerceAtLeast(0)
-        AlertDialog.Builder(this)
-            .setTitle(R.string.map_layer_title)
-            .setSingleChoiceItems(labels, current) { dlg, which ->
-                val key = keys[which]
-                Prefs.setMapLayer(this, key)
-                binding.map.setTileSource(tileSourceForKey(key))
-                dlg.dismiss()
+    private fun loadStartStyle() {
+        val saved = Prefs.mapLayer(this)
+        if (saved.startsWith("http") || saved.startsWith("asset://")) { applyStyle(saved); return }
+        // First run (or legacy osmdroid key): pick a default from the server's style list.
+        Thread {
+            val pick = MapStyles.pickDefault(MapStyles.fetch())
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                Prefs.setMapLayer(this, pick.url); applyStyle(pick.url)
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }.start()
     }
 
-    private fun tileSourceForKey(key: String): ITileSource = when (key) {
-        "DARK" -> XYTileSource(
-            "CartoDB_DarkMatter", 0, 19, 256, ".png",
-            arrayOf(
-                "https://a.basemaps.cartocdn.com/dark_all/",
-                "https://b.basemaps.cartocdn.com/dark_all/",
-                "https://c.basemaps.cartocdn.com/dark_all/",
-                "https://d.basemaps.cartocdn.com/dark_all/"
-            )
-        )
-        "SATELLITE" -> object : OnlineTileSourceBase("Esri_WorldImagery", 0, 19, 256, "",
-            arrayOf("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/")
-        ) {
-            override fun getTileURLString(pMapTileIndex: Long): String =
-                "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/" +
-                "${MapTileIndex.getZoom(pMapTileIndex)}/${MapTileIndex.getY(pMapTileIndex)}/${MapTileIndex.getX(pMapTileIndex)}"
+    private fun applyStyle(url: String) {
+        val map = mapLibreMap ?: return
+        currentStyleUrl = url
+        markers.detach()
+        map.setStyle(url) { style ->
+            markers.attach(style)
+            if (hasLocationPermission()) enableLocationPuck(style)
         }
-        "TRANSPORT" -> XYTileSource(
-            "OPNV_Karte", 0, 18, 256, ".png",
-            arrayOf("https://tileserver.memomaps.de/tilegen/")
-        )
-        "HOT" -> XYTileSource(
-            "HOT", 0, 19, 256, ".png",
-            arrayOf(
-                "https://a.tile.openstreetmap.fr/hot/",
-                "https://b.tile.openstreetmap.fr/hot/",
-                "https://c.tile.openstreetmap.fr/hot/"
-            )
-        )
-        else -> TileSourceFactory.MAPNIK
+    }
+
+    private fun showLayerPicker() {
+        Thread {
+            val styles = MapStyles.fetch()
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                val styles = styles + MapStyles.BUILTIN
+                val current = styles.indexOfFirst { it.url == currentStyleUrl }
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.map_layer_title)
+                    .setSingleChoiceItems(styles.map { it.name }.toTypedArray(), current) { dlg, which ->
+                        Prefs.setMapLayer(this, styles[which].url)
+                        applyStyle(styles[which].url)
+                        dlg.dismiss()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun onMapTapped(ll: LatLng): Boolean {
+        val map = mapLibreMap ?: return false
+        val pt = map.projection.toScreenLocation(ll)
+        val hit = map.queryRenderedFeatures(pt, MarkerLayer.LYR_CAMS, MarkerLayer.LYR_FRAMES)
+            .firstNotNullOfOrNull { markers.describe(it) } ?: return false
+        AlertDialog.Builder(this).setTitle(hit.first).setMessage(hit.second)
+            .setPositiveButton(android.R.string.ok, null).show()
+        return true
+    }
+
+    @Suppress("MissingPermission")
+    private fun enableLocationPuck(style: org.maplibre.android.maps.Style) {
+        val lc = mapLibreMap?.locationComponent ?: return
+        try {
+            // We feed fixes ourselves from LocationManager (no Play Services engine).
+            lc.activateLocationComponent(
+                LocationComponentActivationOptions.builder(this, style)
+                    .useDefaultLocationEngine(false).build())
+            lc.isLocationComponentEnabled = true
+            lc.renderMode = RenderMode.COMPASS
+            lastLocation?.let { lc.forceLocationUpdate(it) }
+        } catch (_: SecurityException) {}
     }
 
     // ------------------------------------------ Compass / bearing-up
@@ -379,11 +387,17 @@ class MainActivity : AppCompatActivity() {
         Prefs.setCompassMode(this, compassMode)
         applyCompassFabTint()
         if (!compassMode) {
-            binding.map.mapOrientation = 0f  // reset to North-up
+            rotateMapTo(0f)  // reset to North-up
         } else {
             ensureLocation()
         }
         toast(getString(if (compassMode) R.string.compass_bearing_up else R.string.compass_north_up))
+    }
+
+    private fun rotateMapTo(bearing: Float) {
+        val map = mapLibreMap ?: return
+        map.easeCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder().bearing(bearing.toDouble()).build()), 900)
     }
 
     private fun applyCompassFabTint() {
@@ -407,22 +421,6 @@ class MainActivity : AppCompatActivity() {
         val card = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
         val idx = ((deg / 45f + 0.5f).toInt() % 8).coerceIn(0, 7)
         return "%03.0f° %s".format(deg, card[idx])
-    }
-
-    // ------------------------------------------ Own track
-
-    private fun addOwnTrackPoint(pt: GeoPoint) {
-        ownTrackPoints.add(pt)
-        if (ownTrackPoints.size > OWN_TRACK_MAX) ownTrackPoints.removeAt(0)
-        val line = ownTrackLine ?: Polyline().also { poly ->
-            poly.outlinePaint.color       = 0xFF2196F3.toInt()
-            poly.outlinePaint.strokeWidth = 5f
-            poly.outlinePaint.alpha       = 200
-            binding.map.overlays.add(0, poly)
-            ownTrackLine = poly
-        }
-        line.setPoints(ownTrackPoints)
-        binding.map.invalidate()
     }
 
     // ------------------------------------------------------- Foreground service
@@ -516,17 +514,19 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------- Location
 
+    private fun hasLocationPermission() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
     private fun onLocateClick() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) {
+        if (!hasLocationPermission()) {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION); return
         }
         centreOnMyLocation()
     }
 
     private fun ensureLocation() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
-            != PackageManager.PERMISSION_GRANTED) {
+        if (!hasLocationPermission()) {
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION); return
         }
         startLocationUpdates()
@@ -534,36 +534,37 @@ class MainActivity : AppCompatActivity() {
 
     @Suppress("MissingPermission")
     private fun startLocationUpdates() {
-        val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1000L)
-            .setMinUpdateIntervalMillis(500L).build()
-        try { fused.requestLocationUpdates(req, locationCallback, mainLooper) }
-        catch (_: SecurityException) {}
+        if (locationTracking) return
+        try {
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, mainLooper)
+            locationTracking = true
+            mapLibreMap?.getStyle { enableLocationPuck(it) }
+        } catch (_: SecurityException) {} catch (_: IllegalArgumentException) {}
     }
 
     private fun stopLocationUpdates() {
-        try { fused.removeLocationUpdates(locationCallback) } catch (_: Exception) {}
+        try { locationManager.removeUpdates(locationListener) } catch (_: Exception) {}
+        locationTracking = false
     }
 
+    @Suppress("MissingPermission")
     private fun centreOnMyLocation() {
-        if (!locationOverlay.isMyLocationEnabled) locationOverlay.enableMyLocation()
-        val now = locationOverlay.myLocation
-        if (now != null) {
-            binding.map.controller.animateTo(now)
-            binding.map.controller.setZoom(15.0)
+        startLocationUpdates()
+        val loc = lastLocation ?: try {
+            locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+        } catch (_: SecurityException) { null }
+        if (loc != null) {
+            mapLibreMap?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.latitude, loc.longitude), 15.0))
         } else {
-            locationOverlay.runOnFirstFix {
-                runOnUiThread {
-                    binding.map.controller.animateTo(locationOverlay.myLocation)
-                    binding.map.controller.setZoom(15.0)
-                }
-            }
             toast(getString(R.string.loc_unknown))
         }
     }
 
     /** Pan only — zoom is never changed here. */
     private fun followLocation(loc: Location) {
-        binding.map.controller.animateTo(GeoPoint(loc.latitude, loc.longitude))
+        mapLibreMap?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(loc.latitude, loc.longitude)))
     }
 
     // -------------------------------------------------------- Recording
@@ -579,30 +580,42 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------- Map cache
 
     private fun downloadVisibleMap() {
-        val src = binding.map.tileProvider.tileSource
-            as? org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
-        if (src == null || !src.tileSourcePolicy.acceptsBulkDownload()) {
-            toast(getString(R.string.map_dl_unsupported)); return
-        }
-        val mgr     = CacheManager(binding.map)
-        val box     = binding.map.boundingBox
-        val zoomMin = binding.map.zoomLevelDouble.toInt()
-        val zoomMax = (zoomMin + 2).coerceAtMost(src.maximumZoomLevel)
-        val total   = mgr.possibleTilesInArea(box, zoomMin, zoomMax)
+        val map = mapLibreMap
+        val url = currentStyleUrl
+        if (map == null || url == null) { toast(getString(R.string.map_dl_unsupported)); return }
+        val zoomMin = map.cameraPosition.zoom
+        val def = OfflineTilePyramidRegionDefinition(
+            url, map.projection.visibleRegion.latLngBounds,
+            zoomMin.toInt().toDouble(), (zoomMin.toInt() + 2).toDouble().coerceAtMost(14.0),
+            resources.displayMetrics.density)
         toast(getString(R.string.map_dl_started))
-        try {
-            mgr.downloadAreaAsync(this, box, zoomMin, zoomMax, object : CacheManager.CacheManagerCallback {
-                override fun onTaskComplete()          = runOnUiThread { toast(getString(R.string.map_dl_done)) }
-                override fun onTaskFailed(e: Int)      = runOnUiThread { toast("Map dl error: $e") }
-                override fun updateProgress(p: Int, cz: Int, zn: Int, zx: Int) {
-                    if (p % 50 == 0) runOnUiThread { toast(getString(R.string.map_dl_progress, p, total)) }
+        OfflineManager.getInstance(applicationContext).createOfflineRegion(def,
+            "v2x2map-${System.currentTimeMillis()}".toByteArray(),
+            object : OfflineManager.CreateOfflineRegionCallback {
+                override fun onCreate(offlineRegion: OfflineRegion) {
+                    offlineRegion.setObserver(object : OfflineRegion.OfflineRegionObserver {
+                        override fun onStatusChanged(status: OfflineRegionStatus) {
+                            if (status.isComplete) {
+                                offlineRegion.setDownloadState(OfflineRegion.STATE_INACTIVE)
+                                runOnUiThread { toast(getString(R.string.map_dl_done)) }
+                            } else if (status.completedResourceCount % 50L == 0L) {
+                                runOnUiThread { toast(getString(R.string.map_dl_progress,
+                                    status.completedResourceCount, status.requiredResourceCount)) }
+                            }
+                        }
+                        override fun onError(error: OfflineRegionError) {
+                            runOnUiThread { toast("Map dl error: ${error.message}") }
+                        }
+                        override fun mapboxTileCountLimitExceeded(limit: Long) {
+                            runOnUiThread { toast("Map dl: tile limit $limit exceeded") }
+                        }
+                    })
+                    offlineRegion.setDownloadState(OfflineRegion.STATE_ACTIVE)
                 }
-                override fun downloadStarted() {}
-                override fun setPossibleTilesInArea(t: Int) {}
+                override fun onError(error: String) {
+                    runOnUiThread { toast("Map dl: $error") }
+                }
             })
-        } catch (e: Exception) {
-            toast("Map dl: ${e.message ?: e.javaClass.simpleName}")
-        }
     }
 
     // ------------------------------------------------------------ MQTT
