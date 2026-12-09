@@ -31,6 +31,13 @@
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false"/>
 
+    <!-- lets the HUD find a text-to-speech engine on Android 11+ (optional spoken cues) -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE"/>
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
@@ -70,6 +77,10 @@
             android:name=".SettingsActivity"
             android:label="@string/settings_title"
             android:parentActivityName=".MainActivity"/>
+        <activity
+            android:name=".HudSettingsActivity"
+            android:label="@string/hud_settings_title"
+            android:parentActivityName=".SettingsActivity"/>
         <activity
             android:name=".AboutActivity"
             android:label="@string/about_title"

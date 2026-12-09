@@ -94,6 +94,24 @@ fun main(args: Array<String>) {
     hold("stop", DemoRide.Mode.NAIVE, 0, 160) { it.approach?.advice?.kind == AdviceKind.STOP && it.approach.distM < 70 }
     hold("wait", DemoRide.Mode.NAIVE, 0, 200) { it.approach?.advice?.kind == AdviceKind.WAIT }
     hold("go", DemoRide.Mode.NAIVE, 0, 240) { it.approach?.advice?.kind == AdviceKind.GO }
+    // analysis + V2X pages after a few minutes of riding (mixed advice-following and naive laps)
+    if (want("pages")) {
+        val m = runFor(DemoRide.Mode.MIXED, 0, 300)
+        val s = m.engine.snapshot(m.nowMs)
+        for (page in 1..2) {
+            render(File(out, "page$page.png"), s, page, pw, ph, density)
+            render(File(out, "page$page-land.png"), s, page, ph, pw, density)
+        }
+    }
+    if (want("approach")) {
+        // analysis page while an approach is active
+        val m = runUntil(DemoRide.Mode.MIXED, 0, 400) { it.approach != null && it.approach.distM in 40.0..60.0 && it.ride.crossings >= 2 }
+        if (m != null) {
+            val s = m.snap()
+            render(File(out, "page1-approach.png"), s, 1, pw, ph, density)
+            render(File(out, "page2-approach.png"), s, 2, pw, ph, density)
+        } else println("approach scenario not reached")
+    }
     if (want("idle")) {
         val eng = HudEngine(HudConfig())
         render(File(out, "ride-idle.png"), eng.snapshot(T0), 0, pw, ph, density)

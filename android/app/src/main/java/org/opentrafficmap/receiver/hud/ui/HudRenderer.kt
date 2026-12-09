@@ -27,6 +27,8 @@ class HudRenderer(density: Float, text: HudText) {
     private val card = CardPanel(kit)
     private val ribbon = RibbonPanel(kit)
     private val scene = ScenePanel(kit)
+    private val analysis = AnalysisPanels(kit)
+    private val network = NetworkPanels(kit)
 
     private val area = RectF()
     private val a = RectF()
@@ -135,11 +137,49 @@ class HudRenderer(density: Float, text: HudText) {
     }
 
     private fun drawAnalysis(c: Canvas, body: RectF, s: HudSnapshot, landscape: Boolean) {
-        kit.text(c, "analysis", body.centerX(), body.centerY(), 20f, kit.pal.text2, Paint.Align.CENTER)
+        val gap = kitDp(8f)
+        if (!landscape) {
+            val statsH = kitDp(124f)
+            var y = body.top
+            a.set(body.left, y, body.right, y + statsH); analysis.stats(c, a, s, 4); y += statsH + gap
+            val rest = body.bottom - y
+            val chartH = rest * 0.33f
+            val tsH = rest * 0.31f
+            a.set(body.left, y, body.right, y + chartH); analysis.speedChart(c, a, s); y += chartH + gap
+            a.set(body.left, y, body.right, y + tsH); analysis.timeSpace(c, a, s); y += tsH + gap
+            a.set(body.left, y, body.right, body.bottom); analysis.ledger(c, a, s)
+        } else {
+            val leftW = (body.width() - gap) * 0.5f
+            val statsH = kitDp(112f)
+            a.set(body.left, body.top, body.left + leftW, body.top + statsH); analysis.stats(c, a, s, 4)
+            a.set(body.left, body.top + statsH + gap, body.left + leftW, body.bottom); analysis.speedChart(c, a, s)
+            val x = body.left + leftW + gap
+            val tsH = (body.height() - gap) * 0.56f
+            a.set(x, body.top, body.right, body.top + tsH); analysis.timeSpace(c, a, s)
+            a.set(x, body.top + tsH + gap, body.right, body.bottom); analysis.ledger(c, a, s)
+        }
     }
 
     private fun drawNetwork(c: Canvas, body: RectF, s: HudSnapshot, landscape: Boolean) {
-        kit.text(c, "network", body.centerX(), body.centerY(), 20f, kit.pal.text2, Paint.Align.CENTER)
+        val gap = kitDp(8f)
+        if (!landscape) {
+            val statsH = kitDp(112f)
+            var y = body.top
+            val chartH = kitDp(176f)
+            a.set(body.left, y, body.right, y + chartH); network.rateChart(c, a, s); y += chartH + gap
+            a.set(body.left, y, body.right, y + statsH); network.netStats(c, a, s, 3); y += statsH + gap
+            val rest = body.bottom - y
+            val radarH = rest * 0.52f
+            a.set(body.left, y, body.right, y + radarH); network.radar(c, a, s, s.nowMs); y += radarH + gap
+            a.set(body.left, y, body.right, body.bottom); network.alerts(c, a, s)
+        } else {
+            val colW = (body.width() - gap * 2) / 3f
+            val statsH = kitDp(104f)
+            a.set(body.left, body.top, body.left + colW, body.bottom - statsH - gap); network.rateChart(c, a, s)
+            a.set(body.left, body.bottom - statsH, body.left + colW, body.bottom); network.netStats(c, a, s, 3)
+            a.set(body.left + colW + gap, body.top, body.left + colW * 2 + gap, body.bottom); network.radar(c, a, s, s.nowMs)
+            a.set(body.left + (colW + gap) * 2, body.top, body.right, body.bottom); network.alerts(c, a, s)
+        }
     }
 
     private fun kitDp(v: Float) = kit.dp(v)

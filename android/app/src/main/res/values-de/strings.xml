@@ -207,4 +207,12 @@
     <string name="hw_no_frames_body">Der Sniffer startet auf Kanal 1 (2,4 GHz). Echter ITS-G5-/V2X-Verkehr liegt bei 5,9 GHz — RSSI −128 dBm und null Frames ist normal bis der Kanal über die UART-Konsole (GPIO 11/12, ohne Probe nicht zugänglich) gewechselt wird.\n\nEin Test-Frame (Payload DEADBEEF…) wird bei jedem Boot gesendet und erscheint als erster Eintrag im Frame-Log — damit lässt sich prüfen ob USB und Firmware funktionieren.</string>
     <string name="hw_reset_title">Board aus der App zurücksetzen</string>
     <string name="hw_reset_body">Die USB- und BT-Verbindungsscreens haben eine „Reset beim Start"-Option, die RTS 100 ms lang auf HIGH setzt und dann wieder LOW. Das löst einen Soft-Reset des ESP32-C5 aus und erzeugt einen neuen Test-Frame.</string>
+
+    <!-- Cycling HUD -->
+    <string name="hud_open">Radfahr-HUD (lang drücken: Demo-Fahrt)</string>
+    <string name="hud_settings_title">Radfahr-HUD</string>
+    <string name="hud_settings_section">Radfahr-HUD</string>
+    <string name="hud_settings_button">HUD-Einstellungen…</string>
+    <string name="hud_settings_hint">Geschwindigkeit, nächste Ampel und Kreuzungsansicht für unterwegs. Einheiten, Designs, Geschwindigkeitsempfehlung, Warnungen und eine Demo-Fahrt.</string>
+    <string name="hud_no_location_perm">Das HUD braucht die Standortberechtigung für Geschwindigkeit und Kreuzungserkennung.</string>
 </resources>

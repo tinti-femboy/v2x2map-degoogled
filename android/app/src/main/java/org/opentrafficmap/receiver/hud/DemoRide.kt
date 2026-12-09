@@ -1,5 +1,8 @@
 package org.opentrafficmap.receiver.hud
 
+import org.opentrafficmap.receiver.DenmParser
+import org.opentrafficmap.receiver.Frame
+import org.opentrafficmap.receiver.ItsG5Decoder.MsgType
 import org.opentrafficmap.receiver.cits.Geo
 import org.opentrafficmap.receiver.cits.MapMessage
 import org.opentrafficmap.receiver.cits.MapemParser
@@ -58,6 +61,8 @@ class DemoRide(
         const val END_D = -110.0
         const val LANE_OFFSET = 7.9
         const val BIKE_STOP_D = 7.0
+        private const val RSU_ID = 9001L
+        private const val RSU_TYPE = 15
         private val FWD = arrayOf(doubleArrayOf(0.0, 1.0), doubleArrayOf(1.0, 0.0), doubleArrayOf(0.0, -1.0), doubleArrayOf(-1.0, 0.0))
         private val HEADING = doubleArrayOf(0.0, 90.0, 180.0, 270.0)
     }
@@ -91,12 +96,19 @@ class DemoRide(
     }
 
     fun tick(nowMs: Long) {
-        // 1. what the roadside unit broadcasts
+        // 1. what the roadside unit broadcasts (as frames, so the message statistics fill up like on the road)
         if (spat.isNotEmpty()) {
             val idx = ((((nowMs - startMs) / 1000).toInt() + cycleOffsetS) % CYCLE_S).coerceIn(0, spat.size - 1)
-            if (idx != lastIdx) { lastIdx = idx; spat[idx]?.let { engine.onSpatMessage(it, nowMs) } }
+            if (idx != lastIdx) {
+                lastIdx = idx
+                spat[idx]?.let { engine.onFrame(frame(nowMs, MsgType.SPATEM, RSU_ID, RSU_TYPE, REF_LAT, REF_LON, spat = it), nowMs) }
+            }
         }
-        if (nowMs - lastMapMs >= 3000) { lastMapMs = nowMs; map?.let { engine.onMapMessage(it, nowMs, mapPdu) } }
+        if (nowMs - lastMapMs >= 3000) {
+            lastMapMs = nowMs
+            map?.let { engine.onFrame(frame(nowMs, MsgType.MAPEM, RSU_ID, RSU_TYPE, REF_LAT, REF_LON, mapMsg = it, mapPdu = mapPdu), nowMs) }
+        }
+        broadcastTraffic(nowMs)
 
         // 2. the rider
         val dt = ((nowMs - lastTickMs) / 1000.0).coerceIn(0.0, 0.5)
@@ -123,6 +135,56 @@ class DemoRide(
             val lat = REF_LAT + y / Geo.mPerDegLat(REF_LAT)
             val lon = REF_LON + x / Geo.mPerDegLon(REF_LAT)
             engine.onFix(RiderFix(lat, lon, max(0.0, speedMps + noise() * 0.08), HEADING[arm], 3.0 + abs(noise()) * 2.0, nowMs))
+        }
+    }
+
+    // ---- other road users and a hazard, so radar, scene and alerts have something to show
+
+    private var seq = 0L
+    private var lastCamMs = startMs - 10_000L
+    private var lastDenmMs = startMs - 10_000L
+
+    private fun frame(
+        nowMs: Long, type: MsgType, station: Long, stationType: Int?, lat: Double?, lon: Double?,
+        heading: Double? = null, speed: Double? = null, secured: Boolean = true,
+        spat: SpatMessage? = null, mapMsg: MapMessage? = null, mapPdu: ByteArray? = null, denm: DenmParser.Event? = null,
+    ) = Frame(seq++, nowMs / 1000, (nowMs % 1000) * 1000, ByteArray(0), null, type, station, stationType,
+        if (lat != null && lon != null) lat to lon else null, heading, speed,
+        secured = secured, denmCause = denm?.cause, denmEvent = denm, spat = spat, mapMsg = mapMsg, mapPdu = mapPdu)
+
+    /** Local metres (x east, y north) of a point [along] the rider's direction of travel and [lateral] to its right. */
+    private fun world(along: Double, lateral: Double): DoubleArray {
+        val f = FWD[arm]
+        return doubleArrayOf(along * f[0] + lateral * f[1], along * f[1] - lateral * f[0])
+    }
+
+    private fun broadcastTraffic(nowMs: Long) {
+        val t = (nowMs - startMs) / 1000.0
+        fun wrap(v: Double, lo: Double, hi: Double): Double { val span = hi - lo; return ((v - lo) % span + span) % span + lo }
+        class Road(val id: Long, val type: Int, val along: Double, val lateral: Double, val headingDelta: Double, val speed: Double, val secured: Boolean)
+        val users = listOf(
+            Road(7001, 5, -4.0, wrap(-120.0 + t * 8.0, -120.0, 120.0), 90.0, 8.0, true),                                                    // car crossing from the left
+            Road(7002, 5, wrap(160.0 - t * 8.5, -160.0, 160.0), -4.2, 180.0, 8.5, true),                                                     // oncoming car
+            Road(7003, 2, wrap(-200.0 + t * 5.0, -200.0, 200.0), LANE_OFFSET, 0.0, 5.0, true),                                              // cyclist in the rider's lane
+            Road(7004, 1, 10.0, wrap(-14.0 + t * 1.4, -14.0, 14.0), 90.0, 1.4, false),                                                      // pedestrian on the crosswalk
+            Road(7005, 8, 4.0, wrap(100.0 - t * 6.0, -100.0, 100.0), 270.0, 6.0, true),                                                     // lorry crossing from the right
+        )
+        if (nowMs - lastCamMs >= 500) {
+            lastCamMs = nowMs
+            for (u in users) {
+                val p = world(u.along, u.lateral)
+                val lat = REF_LAT + p[1] / Geo.mPerDegLat(REF_LAT)
+                val lon = REF_LON + p[0] / Geo.mPerDegLon(REF_LAT)
+                engine.onFrame(frame(nowMs, MsgType.CAM, u.id, u.type, lat, lon, (HEADING[arm] + u.headingDelta) % 360.0, u.speed, u.secured), nowMs)
+            }
+        }
+        if (nowMs - lastDenmMs >= 2000) {
+            lastDenmMs = nowMs
+            // road works on the northern exit lane: fixed in the world, whichever arm the rider uses
+            val lat = REF_LAT + 46.0 / Geo.mPerDegLat(REF_LAT)
+            val lon = REF_LON + LANE_OFFSET / Geo.mPerDegLon(REF_LAT)
+            val ev = DenmParser.Event(DenmParser.Cause(3, 0), lat, lon, 500, 30, false)
+            engine.onFrame(frame(nowMs, MsgType.DENM, RSU_ID + 1, RSU_TYPE, lat, lon, denm = ev), nowMs)
         }
     }
 

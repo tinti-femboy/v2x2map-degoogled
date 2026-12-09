@@ -1,0 +1,222 @@
+package org.opentrafficmap.receiver.hud.android
+
+import android.app.Activity
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.location.Location
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import org.opentrafficmap.receiver.Frame
+import org.opentrafficmap.receiver.hud.DemoAssets
+import org.opentrafficmap.receiver.hud.DemoRide
+import org.opentrafficmap.receiver.hud.HudConfig
+import org.opentrafficmap.receiver.hud.HudEngine
+import org.opentrafficmap.receiver.hud.HudTheme
+import org.opentrafficmap.receiver.hud.RiderFix
+import java.io.File
+
+/**
+ * Glue between the app and the HUD: feeds the live [HudEngine] with GPS fixes and received frames (also
+ * while the HUD is closed, so intersection maps are learned on the way), and while the HUD is open runs a
+ * 10 Hz loop that turns the engine state into a snapshot for [HudView], fires the cues and looks after the
+ * window (immersive mode, brightness, keep-awake) and the ambient-light theme.
+ */
+class HudHost(
+    private val activity: Activity,
+    private val view: HudView,
+    private val callbacks: Callbacks,
+) : HudView.Listener {
+
+    interface Callbacks {
+        fun onHudClosed()
+        fun onHudSettings()
+    }
+
+    private val ctx: Context = activity
+    private val handler = Handler(Looper.getMainLooper())
+    private val cues = HudCues(ctx)
+    private val mapDir = File(ctx.filesDir, "hud_maps").apply { mkdirs() }
+
+    val live = HudEngine(HudPrefs.load(ctx))
+    private var demoEngine: HudEngine? = null
+    private var demoRide: DemoRide? = null
+
+    var visible = false; private set
+    private var demo = false
+    private var config: HudConfig = live.config
+    private var savedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+
+    private val sensors = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+    private val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
+    private var lightRegistered = false
+    private val lightListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            val lux = e.values[0]
+            // hysteresis: dark below 25 lx, bright again above 80 lx
+            if (view.ambientDark && lux > 80f) view.ambientDark = false
+            else if (!view.ambientDark && lux < 25f) view.ambientDark = true
+        }
+        override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+    }
+
+    init {
+        view.listener = this
+        // intersection geometry learned on earlier rides
+        live.mapSink = { id, pdu -> try { File(mapDir, "$id.bin").writeBytes(pdu) } catch (_: Exception) {} }
+        val now = System.currentTimeMillis()
+        mapDir.listFiles()?.sortedByDescending { it.lastModified() }?.take(300)?.forEach { f ->
+            try { live.loadCachedMap(f.readBytes(), now) } catch (_: Exception) {}
+        }
+    }
+
+    // ----------------------------------------------------------------- inputs
+
+    fun onFrames(frames: List<Frame>) {
+        val now = System.currentTimeMillis()
+        for (f in frames) live.onFrame(f, now)
+    }
+
+    fun onLocation(loc: Location) {
+        live.onFix(
+            RiderFix(
+                lat = loc.latitude, lon = loc.longitude,
+                speedMps = if (loc.hasSpeed()) loc.speed.toDouble() else null,
+                courseDeg = if (loc.hasBearing()) loc.bearing.toDouble() else null,
+                accuracyM = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 25.0,
+                timeMs = System.currentTimeMillis(),
+                altitudeM = if (loc.hasAltitude()) loc.altitude else null,
+            )
+        )
+        if (!visible) live.drainEvents()
+    }
+
+    /** Settings changed (from the HUD settings screen): re-read and apply immediately. */
+    fun reloadConfig() {
+        config = HudPrefs.load(ctx)
+        live.config = config
+        demoEngine?.config = config
+        if (visible) applyWindow()
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    fun show(demoMode: Boolean) {
+        demo = demoMode
+        config = HudPrefs.load(ctx)
+        live.config = config
+        if (demoMode) {
+            val eng = HudEngine(config)
+            val assets = try {
+                DemoAssets(
+                    ctx.assets.open("demo/demo_map.bin").use { it.readBytes() },
+                    DemoAssets.splitSpatBlob(ctx.assets.open("demo/demo_spat.bin").use { it.readBytes() }),
+                )
+            } catch (_: Exception) { null }
+            if (assets == null) { demo = false } else {
+                demoEngine = eng
+                demoRide = DemoRide(eng, assets, System.currentTimeMillis(), DemoRide.Mode.MIXED)
+            }
+        } else { demoEngine = null; demoRide = null }
+
+        visible = true
+        view.demo = demo
+        view.page = HudPrefs.lastPage(ctx)
+        view.visibility = View.VISIBLE
+        view.requestFocus()
+        applyWindow()
+        cues.prepare(config)
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+    }
+
+    fun hide() {
+        if (!visible) return
+        visible = false
+        handler.removeCallbacks(tick)
+        view.visibility = View.GONE
+        view.snapshot = null
+        restoreWindow()
+        demoEngine = null; demoRide = null
+        callbacks.onHudClosed()
+    }
+
+    /** Activity paused: stop animating, keep the engine. */
+    fun pause() {
+        handler.removeCallbacks(tick)
+        unregisterLight()
+    }
+
+    fun resume() {
+        if (visible) { applyWindow(); handler.removeCallbacks(tick); handler.post(tick) }
+    }
+
+    fun destroy() {
+        handler.removeCallbacksAndMessages(null)
+        unregisterLight()
+        cues.shutdown()
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!visible) return
+            val now = System.currentTimeMillis()
+            val eng = if (demo) demoEngine ?: live else live
+            if (demo) demoRide?.tick(now)
+            view.snapshot = eng.snapshot(now)
+            cues.handle(eng.drainEvents(), config)
+            handler.postDelayed(this, 100L)
+        }
+    }
+
+    // ------------------------------------------------------------------ window
+
+    private fun applyWindow() {
+        val w = activity.window
+        view.theme = config.theme
+        view.mirror = config.mirror
+        if (config.keepScreenOn) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val lp = w.attributes
+        if (savedBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) savedBrightness = lp.screenBrightness
+        lp.screenBrightness = if (config.maxBrightness) 1f else savedBrightness
+        w.attributes = lp
+        val ctl = WindowCompat.getInsetsController(w, view)
+        ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        ctl.hide(WindowInsetsCompat.Type.systemBars())
+        if (config.theme == HudTheme.AUTO) registerLight() else { unregisterLight(); view.ambientDark = true }
+    }
+
+    private fun restoreWindow() {
+        val w = activity.window
+        val lp = w.attributes
+        lp.screenBrightness = savedBrightness
+        w.attributes = lp
+        savedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        WindowCompat.getInsetsController(w, view).show(WindowInsetsCompat.Type.systemBars())
+        unregisterLight()
+    }
+
+    private fun registerLight() {
+        if (lightRegistered || lightSensor == null) return
+        lightRegistered = sensors.registerListener(lightListener, lightSensor, SensorManager.SENSOR_DELAY_NORMAL)
+    }
+
+    private fun unregisterLight() {
+        if (!lightRegistered) return
+        sensors.unregisterListener(lightListener)
+        lightRegistered = false
+    }
+
+    // -------------------------------------------------------------- HudView.Listener
+
+    override fun onHudClose() = hide()
+    override fun onHudSettings() = callbacks.onHudSettings()
+    override fun onHudPage(page: Int) = HudPrefs.setLastPage(ctx, page)
+}

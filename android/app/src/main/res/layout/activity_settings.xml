@@ -27,6 +27,23 @@
             android:layout_height="wrap_content"
             android:padding="16dp">
 
+            <!-- Cycling HUD -->
+            <TextView
+                style="@style/Section.Header"
+                android:text="@string/hud_settings_section"/>
+
+            <TextView
+                style="@style/Section.Hint"
+                android:text="@string/hud_settings_hint"/>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnHudSettings"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/hud_settings_button"/>
+
             <!-- Display -->
             <TextView
                 style="@style/Section.Header"

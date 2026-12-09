@@ -97,6 +97,19 @@
         <View android:id="@+id/lightGreen"  android:layout_width="18dp" android:layout_height="18dp" android:layout_marginStart="5dp" android:background="@drawable/ic_status_dot"/>
     </LinearLayout>
 
+    <!-- Mini FAB: cycling heads-up display (above the compass FAB); long-press starts the demo ride -->
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/fabHud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginEnd="18dp"
+        android:layout_marginBottom="4dp"
+        android:contentDescription="@string/hud_open"
+        app:srcCompat="@drawable/ic_hud"
+        app:fabSize="mini"
+        app:layout_constraintEnd_toEndOf="@id/map"
+        app:layout_constraintBottom_toTopOf="@id/fabCompass"/>
+
     <!-- Mini FAB: compass / bearing-up toggle (above layers FAB) -->
     <com.google.android.material.floatingactionbutton.FloatingActionButton
         android:id="@+id/fabCompass"
@@ -213,5 +226,17 @@
         app:layout_constraintBottom_toBottomOf="@id/log"
         app:layout_constraintStart_toStartOf="@id/log"
         app:layout_constraintEnd_toEndOf="@id/log"/>
+
+    <!-- Full-screen cycling HUD, drawn above everything else while it is open -->
+    <org.opentrafficmap.receiver.hud.android.HudView
+        android:id="@+id/hudView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="24dp"
+        android:visibility="gone"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"/>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

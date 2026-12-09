@@ -89,7 +89,7 @@ enum class S(val en: String, val de: String) {
     NET_RSUS("RSUs", "RSUs"),
     NET_SIGNED("signed", "signiert"),
     NET_RATE("msg/s", "Msg/s"),
-    NET_MODELS("intersections known", "bekannte Kreuzungen"),
+    NET_MODELS("intersections", "Kreuzungen"),
     NET_NEAREST_RSU("nearest RSU", "nächste RSU"),
 
     AL_HAZARD("Hazard", "Gefahr"),
@@ -117,9 +117,24 @@ enum class S(val en: String, val de: String) {
 interface HudText {
     fun t(k: S): String
 
+    /** Short description of a DENM cause for the alerts list. */
+    fun cause(c: org.opentrafficmap.receiver.DenmParser.Cause): String
+
     companion object {
+        private val EN_CAUSES = mapOf(
+            1 to "Traffic condition", 2 to "Accident", 3 to "Road works", 6 to "Adverse road condition",
+            9 to "Hazardous surface", 10 to "Obstacle on road", 11 to "Animal on road", 12 to "Person on road",
+            14 to "Wrong-way driver", 15 to "Rescue work", 17 to "Extreme weather", 18 to "Poor visibility",
+            19 to "Heavy rain / snow", 26 to "Slow vehicle", 27 to "End of queue", 91 to "Vehicle breakdown",
+            92 to "Post-crash", 93 to "Person in trouble", 94 to "Stationary vehicle", 95 to "Emergency vehicle",
+            96 to "Dangerous curve", 97 to "Collision risk", 98 to "Signal violation", 99 to "Dangerous situation",
+        )
+
         fun of(german: Boolean): HudText = object : HudText {
             override fun t(k: S): String = if (german) k.de else k.en
+            override fun cause(c: org.opentrafficmap.receiver.DenmParser.Cause): String =
+                if (german) c.label() + c.sublabel().let { sub -> if (sub.isNotEmpty() && !sub.startsWith("/")) " $sub" else "" }
+                else EN_CAUSES[c.causeCode] ?: "Code ${c.causeCode}"
         }
     }
 }

@@ -20,6 +20,9 @@ class SettingsActivity : AppCompatActivity() {
         setContentView(binding.root)
         binding.toolbar.setNavigationOnClickListener { finish() }
 
+        // --- Cycling HUD ----------------------------------------------------
+        binding.btnHudSettings.setOnClickListener { startActivity(Intent(this, HudSettingsActivity::class.java)) }
+
         // --- Keep screen on -------------------------------------------------
         binding.swKeepScreenOn.isChecked = Prefs.keepScreenOn(this)
         binding.swKeepScreenOn.setOnCheckedChangeListener { _, c ->

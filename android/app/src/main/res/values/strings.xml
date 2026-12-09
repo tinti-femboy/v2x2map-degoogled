@@ -219,4 +219,12 @@
     <string name="about_license_flexbox">FlexboxLayout — Apache 2.0</string>
     <string name="about_license_kotlin">Kotlin Standard Library &amp; Coroutines — Apache 2.0</string>
     <string name="about_credits">Based on the firmware from opentrafficmap/its-g5-receiver-firmware (forked for ESP32-C5 + BLE streaming).</string>
+
+    <!-- Cycling HUD -->
+    <string name="hud_open">Cycling HUD (long-press: demo ride)</string>
+    <string name="hud_settings_title">Cycling HUD</string>
+    <string name="hud_settings_section">Cycling HUD</string>
+    <string name="hud_settings_button">HUD settings…</string>
+    <string name="hud_settings_hint">Speed, next traffic light and intersection view for riding. Units, themes, speed advice, alerts and a demo ride.</string>
+    <string name="hud_no_location_perm">The HUD needs location permission for speed and intersection detection.</string>
 </resources>

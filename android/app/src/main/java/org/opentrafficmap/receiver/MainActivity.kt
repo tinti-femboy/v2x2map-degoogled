@@ -15,6 +15,7 @@ import android.preference.PreferenceManager
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -23,6 +24,7 @@ import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import org.opentrafficmap.receiver.databinding.ActivityMainBinding
+import org.opentrafficmap.receiver.hud.android.HudHost
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -52,6 +54,10 @@ class MainActivity : AppCompatActivity() {
     private var locationTracking = false
     private lateinit var markers: MarkerLayer
     private lateinit var geiger: GeigerCounter
+    private lateinit var hud: HudHost
+    private val hudBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() { if (::hud.isInitialized) hud.hide() }
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val rateWindow = LinkedList<Long>()
@@ -113,6 +119,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (compassMode && loc.hasBearing() && ::binding.isInitialized) rotateMapTo(loc.bearing)
         updateSpatLight(loc)
+        if (::hud.isInitialized) hud.onLocation(loc)
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -148,6 +155,13 @@ class MainActivity : AppCompatActivity() {
         markers = MarkerLayer(this)
         geiger  = GeigerCounter(this)
         if (Prefs.audioFeedback(this)) geiger.start()
+        hud = HudHost(this, binding.hudView, object : HudHost.Callbacks {
+            override fun onHudClosed() = onHudClosedUi()
+            override fun onHudSettings() { startActivity(Intent(this@MainActivity, HudSettingsActivity::class.java)) }
+        })
+        onBackPressedDispatcher.addCallback(this, hudBackCallback)
+        binding.fabHud.setOnClickListener { openHud(false) }
+        binding.fabHud.setOnLongClickListener { openHud(true); true }
 
         setSupportActionBar(binding.toolbar)
         binding.toolbar.setOnMenuItemClickListener(::onMenuItemClick)
@@ -203,13 +217,16 @@ class MainActivity : AppCompatActivity() {
         if (!::binding.isInitialized) return
         binding.map.onStart()
         binding.map.onResume()
+        hud.reloadConfig()
+        hud.resume()
         applyKeepScreenOn()
-        if (followEnabled || ownTrackEnabled || compassMode) ensureLocation()
+        if (followEnabled || ownTrackEnabled || compassMode || hud.visible) ensureLocation()
     }
 
     override fun onPause() {
         super.onPause()
         if (!::binding.isInitialized) return
+        hud.pause()
         binding.map.onPause()
         binding.map.onStop()
     }
@@ -227,8 +244,11 @@ class MainActivity : AppCompatActivity() {
         if (::locationManager.isInitialized) stopLocationUpdates()
         if (::binding.isInitialized) binding.map.onDestroy()
         if (::geiger.isInitialized) geiger.stop()
+        if (::hud.isInitialized) hud.destroy()
         SettingsBus.liveRecorder = null
         SettingsBus.liveBtController = null
+        SettingsBus.onHudChanged = null
+        SettingsBus.onHudDemo = null
         mainHandler.removeCallbacksAndMessages(null)
     }
 
@@ -273,13 +293,33 @@ class MainActivity : AppCompatActivity() {
             if (on) ensureLocation()
         }
         SettingsBus.onResetAll = SettingsBus.OnResetAll { resetAll() }
+        SettingsBus.onHudChanged = SettingsBus.OnHudChanged { if (::hud.isInitialized) hud.reloadConfig() }
+        SettingsBus.onHudDemo = SettingsBus.OnHudDemo { mainHandler.post { openHud(true) } }
+    }
+
+    // ------------------------------------------ Cycling HUD
+
+    private fun openHud(demo: Boolean) {
+        if (!demo) {
+            if (!hasLocationPermission()) toast(getString(R.string.hud_no_location_perm))
+            ensureLocation()
+        }
+        hudBackCallback.isEnabled = true
+        hud.show(demo)
+    }
+
+    private fun onHudClosedUi() {
+        hudBackCallback.isEnabled = false
+        applyKeepScreenOn()
+        if (!(followEnabled || ownTrackEnabled || compassMode)) stopLocationUpdates()
     }
 
     // ------------------------------------------ Keep screen on
 
     private fun applyKeepScreenOn() {
         if (!::binding.isInitialized) return
-        if (Prefs.keepScreenOn(this)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val hudWants = ::hud.isInitialized && hud.visible && hud.live.config.keepScreenOn
+        if (Prefs.keepScreenOn(this) || hudWants) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
@@ -411,9 +451,9 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------ Speed overlay
 
     private fun updateSpeedOverlay(loc: Location) {
-        val speedKph = loc.speed * 3.6f
+        val unit = if (::hud.isInitialized) hud.live.config.unit else org.opentrafficmap.receiver.hud.SpeedUnit.KMH
         val bearingText = if (loc.hasBearing()) formatBearing(loc.bearing) else "—°"
-        binding.speedOverlay.text = "$bearingText  ${"%3.0f km/h".format(speedKph)}"
+        binding.speedOverlay.text = "$bearingText  ${"%3.0f %s".format(unit.fromMps(loc.speed.toDouble()), unit.label)}"
         binding.speedOverlay.visibility = View.VISIBLE
     }
 
@@ -653,6 +693,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleFrames(frames: List<Frame>) {
+        if (::hud.isInitialized) hud.onFrames(frames)
         val mqttFilter = Prefs.mqttFilterTypes(this)
         for (f in frames) {
             totalFrames++
