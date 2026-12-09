@@ -1,5 +1,9 @@
 package org.opentrafficmap.receiver
 
+import org.opentrafficmap.receiver.cits.MapMessage
+import org.opentrafficmap.receiver.cits.MapemParser
+import org.opentrafficmap.receiver.cits.SpatMessage
+import org.opentrafficmap.receiver.cits.SpatemParser
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -154,8 +158,13 @@ object ItsG5Decoder {
             val dstPort = ((p[btpOff].toInt() and 0xFF) shl 8) or
                           (p[btpOff + 1].toInt() and 0xFF)
             val msgType = MsgType.fromBtpPort(dstPort)
-            val spatPhase  = if (msgType == MsgType.SPATEM)
-                SpatTemParser.extractPhase(p, btpOff) else null
+            val spatMsg = if (msgType == MsgType.SPATEM) SpatemParser.parse(p, btpOff) else null
+            val mapMsg  = if (msgType == MsgType.MAPEM)  MapemParser.parse(p, btpOff)  else null
+            // Full SPAT decode first; the old first-movement parser stays as fallback for
+            // encodings the spec-based decoder rejects.
+            val spatPhase = if (msgType == MsgType.SPATEM)
+                spatMsg?.let { SpatTemParser.phaseOf(it) } ?: SpatTemParser.extractPhase(p, btpOff)
+            else null
             val denmCause  = if (msgType == MsgType.DENM)
                 DenmParser.extractCause(p, btpOff) else null
 
@@ -171,6 +180,8 @@ object ItsG5Decoder {
                 spatPhase   = spatPhase,
                 denmCause   = denmCause,
                 secured     = secured,
+                spat        = spatMsg,
+                map         = mapMsg,
             )
         }
         return Decoded(etherType = et)
@@ -236,6 +247,8 @@ object ItsG5Decoder {
         val spatPhase:   SpatTemParser.Phase? = null,
         val denmCause:   DenmParser.Cause? = null,
         val secured:     Boolean? = null,  // GN Basic Header NH == 2 → IEEE 1609.2
+        val spat:        SpatMessage? = null,   // full SPATEM decode (all signal groups + timing)
+        val map:         MapMessage? = null,    // full MAPEM decode (lane geometry + connections)
     )
 
     /** ITS message type. Colors are M3-friendly tones the Marker drawables tint to. */

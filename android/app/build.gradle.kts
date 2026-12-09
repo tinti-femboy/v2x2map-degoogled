@@ -91,4 +91,8 @@ dependencies {
 
     // MQTT (Paho Java client, async I/O runs on its own thread)
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
+
+    // Unit tests (JVM): C-ITS decoders are checked against UPER vectors made by an independent encoder
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

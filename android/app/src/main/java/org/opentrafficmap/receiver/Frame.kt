@@ -19,6 +19,8 @@ data class Frame(
     val spatPhase: SpatTemParser.Phase? = null,
     val secured: Boolean? = null,   // GN Basic Header NH==2 → IEEE 1609.2 signed packet
     val denmCause: DenmParser.Cause? = null,
+    val spat: org.opentrafficmap.receiver.cits.SpatMessage? = null,
+    val mapMsg: org.opentrafficmap.receiver.cits.MapMessage? = null,
 ) {
     val len: Int get() = payload.size
 

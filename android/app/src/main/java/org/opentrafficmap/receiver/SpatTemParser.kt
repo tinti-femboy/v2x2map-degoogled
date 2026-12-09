@@ -13,6 +13,20 @@ object SpatTemParser {
 
     enum class Phase { RED, YELLOW, GREEN, UNKNOWN }
 
+    /** Phase of the first signal group of the first intersection of a fully decoded SPATEM. */
+    fun phaseOf(m: org.opentrafficmap.receiver.cits.SpatMessage): Phase? {
+        val code = m.intersections.firstOrNull()?.states?.firstOrNull()?.events?.firstOrNull()?.state
+            ?: return null
+        return fromMovementPhaseState(code)
+    }
+
+    fun fromMovementPhaseState(code: Int): Phase = when (code) {
+        2, 3, 4 -> Phase.RED          // stop-then-proceed, stop-and-remain, pre-movement (red/amber)
+        5, 6    -> Phase.GREEN
+        7, 8, 9 -> Phase.YELLOW       // clearance, caution
+        else    -> Phase.UNKNOWN
+    }
+
     private class Bits(val b: ByteArray, startByte: Int) {
         var pos = startByte * 8
 
