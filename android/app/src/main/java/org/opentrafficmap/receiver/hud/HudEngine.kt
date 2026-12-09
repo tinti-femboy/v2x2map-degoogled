@@ -26,11 +26,14 @@ class HudEngine(config: HudConfig = HudConfig()) {
 
     @Volatile
     var config: HudConfig = config
-        set(v) { field = v; ride.historySec = v.historyMin * 60 }
+        set(v) { field = v; ride.historySec = v.historyMin * 60; motion.enabled = v.sensorFusion }
 
     val store = IntersectionStore()
     val ride = RideTracker(config.historyMin * 60)
     val hub = V2xHub()
+
+    /** GPS fixes are 1 Hz; this fills the gaps from the phone's motion sensors (see [DeadReckoner]). */
+    val motion = DeadReckoner().also { it.enabled = config.sensorFusion }
     private val approach = ApproachTracker()
 
     /** Invoked with (intersection id, MAPEM facility bytes) when new geometry should be cached. */
@@ -56,7 +59,7 @@ class HudEngine(config: HudConfig = HudConfig()) {
 
     @Synchronized
     fun reset() {
-        ride.reset(); approach.clear(); events.clear(); knownHazards.clear()
+        ride.reset(); approach.clear(); events.clear(); knownHazards.clear(); motion.reset()
         evColor = null; evAdvice = AdviceKind.NONE
     }
 
@@ -88,12 +91,18 @@ class HudEngine(config: HudConfig = HudConfig()) {
         for (g in msg.intersections) store.putMap(g, nowMs)
     }
 
+    /** Horizontal acceleration in the world frame (east, north, m/s²) and yaw rate about the vertical (rad/s, CCW +). */
+    fun onMotionSample(tMs: Long, aEast: Double, aNorth: Double, yawRateUp: Double) = motion.onSample(tMs, aEast, aNorth, yawRateUp)
+
     @Synchronized
     fun onFix(fix: RiderFix) {
         val cfg = config
         val prevMs = ride.lastFixMs
         ride.onFix(fix)
         if (ride.lastFixMs != fix.timeMs) return   // rejected as out-of-order
+        // Doppler speed is the better anchor; the tracker's smoothed one is only the fallback
+        val anchorSpeed = if (fix.speedMps != null && fix.speedMps >= 0 && fix.accuracyM <= 80.0) fix.speedMps else ride.speedMps
+        motion.onFix(fix.timeMs, fix.lat, fix.lon, anchorSpeed, ride.courseDeg)
 
         val models = store.near(fix.lat, fix.lon, cfg.lookaheadM + 150.0)
         val before = approach.current
@@ -158,11 +167,15 @@ class HudEngine(config: HudConfig = HudConfig()) {
         val fix = ride.lastFix
         val fixAgeS = if (fix == null) Double.POSITIVE_INFINITY else max(0.0, (nowMs - ride.lastFixMs) / 1000.0)
         val hasFix = fix != null && fixAgeS < 6.0
-        val speed = if (hasFix) ride.speedMps else 0.0
-        val course = ride.courseDeg
+        // between two fixes the motion sensors carry speed, heading and position; without them (or when they
+        // disagree with GPS) this is the plain GPS path with constant-velocity extrapolation, as before
+        val est = if (hasFix && cfg.sensorFusion) motion.estimate(nowMs)?.takeIf { it.fused } else null
+        val speed = est?.speedMps ?: if (hasFix) ride.speedMps else 0.0
+        val course = est?.courseDeg ?: ride.courseDeg
         val dtFix = min(fixAgeS, 3.0)
-        val lat = fix?.lat
-        val lon = fix?.lon
+        val travelled = est?.travelledM ?: (speed * dtFix)
+        val lat = est?.lat ?: fix?.lat
+        val lon = est?.lon ?: fix?.lon
 
         // --- approach
         val ap = if (hasFix) approach.current else null
@@ -174,7 +187,7 @@ class HudEngine(config: HudConfig = HudConfig()) {
             val rec = store.spat(ap.model.id)
             val ageS = rec?.let { (nowMs - it.rxMs) / 1000.0 }
             val fresh = ageS != null && ageS <= cfg.spatMaxAgeS
-            val distNow = max(ap.distM - speed * dtFix, -ApproachTracker.PASS_EXT)
+            val distNow = max(ap.distM - travelled, -ApproachTracker.PASS_EXT)
             val own = ap.lane.links.any { it.signalGroup != null }
             val usable = inheritedLinks(ap.model, ap.lane)
             val byGroup = LinkedHashMap<Int, MutableList<Maneuver>>()
@@ -202,8 +215,8 @@ class HudEngine(config: HudConfig = HudConfig()) {
             sceneModel = ap.model
             val v = ap.x; val w = ap.y
             val c = course
-            riderX = if (c != null) v + speed * dtFix * sin(Math.toRadians(c)) else v
-            riderY = if (c != null) w + speed * dtFix * cos(Math.toRadians(c)) else w
+            riderX = if (est != null) v + est.eastM else if (c != null) v + speed * dtFix * sin(Math.toRadians(c)) else v
+            riderY = if (est != null) w + est.northM else if (c != null) w + speed * dtFix * cos(Math.toRadians(c)) else w
         }
 
         // --- nearest intersection (for the idle state and the minimap when not on a lane)
@@ -291,11 +304,12 @@ class HudEngine(config: HudConfig = HudConfig()) {
 
         return HudSnapshot(
             nowMs = nowMs, config = cfg, hasFix = hasFix, fixAgeS = fixAgeS, accuracyM = ride.accuracyM,
-            speedMps = speed, accelMps2 = if (hasFix) ride.accelMps2 else 0.0, courseDeg = course, lat = lat, lon = lon,
+            speedMps = speed, accelMps2 = est?.accelMps2 ?: if (hasFix) ride.accelMps2 else 0.0, courseDeg = course, lat = lat, lon = lon,
             ride = ride.stats(nowMs), climbM = ride.climbM, series = ride.series, crossings = ride.crossings,
             approach = approachView, nearest = nearest, scene = scene, hub = hub.stats(nowMs), alerts = alerts,
             modelCount = store.size,
             nearestRsuM = if (lat != null && lon != null) hub.nearestRsu(lat, lon)?.second else null,
+            fused = est != null,
         )
     }
 

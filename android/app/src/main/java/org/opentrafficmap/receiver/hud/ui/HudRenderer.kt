@@ -99,7 +99,7 @@ class HudRenderer(density: Float, text: HudText) {
             x += kit.chip(c, label, x, cyc, 12f, fg, kit.alpha(fg, 0.16f)) + kit.dp(6f)
         }
         val unitAcc = if (s.accuracyM.isNaN()) "" else String.format(java.util.Locale.ROOT, "%.0f", s.accuracyM)
-        put(if (!s.hasFix) "GPS —" else "GPS ±$unitAcc m", if (!s.hasFix) pal.bad else if (s.accuracyM > 15) pal.warn else pal.good)
+        put(if (!s.hasFix) "GPS —" else "GPS" + (if (s.fused) "+IMU" else "") + " ±$unitAcc m", if (!s.hasFix) pal.bad else if (s.accuracyM > 15) pal.warn else pal.good)
         s.approach?.dataAgeS?.let { age ->
             put("SPAT " + String.format(java.util.Locale.ROOT, "%.1f", age) + " s", if (s.approach.fresh) pal.good else pal.warn)
         }

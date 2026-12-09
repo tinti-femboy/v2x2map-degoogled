@@ -8,7 +8,9 @@ import org.opentrafficmap.receiver.hud.Advice
 import org.opentrafficmap.receiver.hud.AdviceKind
 import org.opentrafficmap.receiver.hud.ApproachView
 import org.opentrafficmap.receiver.hud.HudSnapshot
+import org.opentrafficmap.receiver.hud.Lamp
 import org.opentrafficmap.receiver.hud.Maneuver
+import org.opentrafficmap.receiver.hud.lampFor
 import kotlin.math.min
 
 /**
@@ -31,8 +33,8 @@ class CardPanel(private val k: Kit) {
     fun draw(c: Canvas, area: RectF, s: HudSnapshot) {
         val pal = k.pal
         val ap = s.approach
-        val fc = ap?.primary?.forecast
-        val content = content(s, ap)
+        val lamp = lampOf(ap)
+        val content = content(s, ap, lamp)
         val edge = if (ap == null) pal.stroke else k.alpha(content.titleColor, 0.55f)
 
         k.fill(c, area, 18f, pal.panel)
@@ -43,7 +45,7 @@ class CardPanel(private val k: Kit) {
         val d = area.height() - 2 * pad
         val lx = area.left + pad + d / 2
         val ly = area.centerY()
-        drawLamp(c, lx, ly, d / 2, s, fc?.color, fc?.remainingS, fc?.current?.endS != null)
+        drawLamp(c, lx, ly, d / 2, lamp)
 
         val tx = lx + d / 2 + k.dp(16f)
         val right = area.right - pad
@@ -72,19 +74,22 @@ class CardPanel(private val k: Kit) {
     }
 
     /** Lamp disc with the seconds to the next change and a ring that empties over 30 s (60 s for red). */
-    private fun drawLamp(c: Canvas, cx: Float, cy: Float, radius: Float, s: HudSnapshot, color: SignalColor?, remaining: Double?, known: Boolean) {
+    private fun drawLamp(c: Canvas, cx: Float, cy: Float, radius: Float, lamp: Lamp?) {
         val pal = k.pal
-        val lamp = if (color == null || color == SignalColor.UNKNOWN) pal.sigOff else pal.lamp(color)
+        val color = lamp?.color
+        val remaining = lamp?.seconds
+        val known = lamp?.known == true
+        val tint = if (color == null || color == SignalColor.UNKNOWN) pal.sigOff else pal.lamp(color)
         val ring = k.dp(5f)
-        k.circle(c, cx, cy, radius + k.dp(2f), k.alpha(lamp, if (color == null) 0f else 0.14f))
+        k.circle(c, cx, cy, radius + k.dp(2f), k.alpha(tint, if (color == null) 0f else 0.14f))
         k.ring(c, cx, cy, radius - ring / 2f, pal.track, 5f)
         if (remaining != null && known) {
             val full = if (color?.isRedFamily == true) 60.0 else 30.0
             val frac = (remaining / full).coerceIn(0.02, 1.0).toFloat()
-            k.arc(c, cx, cy, radius - ring / 2f, -90f, 360f * frac, lamp, ring, Paint.Cap.ROUND)
+            k.arc(c, cx, cy, radius - ring / 2f, -90f, 360f * frac, tint, ring, Paint.Cap.ROUND)
         }
         val inner = radius - ring * 1.7f
-        k.circle(c, cx, cy, inner, k.alpha(lamp, if (color == null) 0.25f else 0.95f))
+        k.circle(c, cx, cy, inner, k.alpha(tint, if (color == null) 0.25f else 0.95f))
         // soft highlight
         k.circle(c, cx - inner * 0.28f, cy - inner * 0.30f, inner * 0.42f, k.alpha(0xFFFFFFFF.toInt(), if (color == null) 0f else 0.12f))
         val label = when {
@@ -98,7 +103,15 @@ class CardPanel(private val k: Kit) {
         if (color != null && remaining != null && known) k.textMid(c, k.text.t(S.SECONDS_SHORT), cx, cy + inner * 0.55f, inner / k.density * 0.34f, k.alpha(ink, 0.7f), Paint.Align.CENTER, Face.MEDIUM)
     }
 
-    private fun content(s: HudSnapshot, ap: ApproachView?): Content {
+    /**
+     * The lamp follows the advice (see [lampFor]); without a fresh forecast it is just the live head.
+     */
+    private fun lampOf(ap: ApproachView?): Lamp? {
+        val fc = ap?.primary?.forecast ?: return null
+        return if (ap.fresh) lampFor(ap.advice, fc) else Lamp.live(fc)
+    }
+
+    private fun content(s: HudSnapshot, ap: ApproachView?, lamp: Lamp?): Content {
         val pal = k.pal
         val t = k.text
         val unit = s.config.unit
@@ -123,7 +136,10 @@ class CardPanel(private val k: Kit) {
             SignalColor.RED, SignalColor.RED_AMBER, SignalColor.FLASH_RED -> t.t(S.ON_ARRIVAL_RED)
             else -> if (adv.etaS != null) t.t(S.ON_ARRIVAL_UNKNOWN) else ""
         }
-        val foot = sig + " · " + dist
+        // When the lamp shows the light the rider will meet, say in words what the live head is doing.
+        val live = if (lamp?.ahead == true && fc.color.canPass && remaining != null && fc.current?.endS != null)
+            sig + " " + t.t(S.ENDS_IN) + " " + Fmt.secs(remaining) else sig
+        val foot = live + " · " + dist
         return when (adv.kind) {
             AdviceKind.HOLD -> Content("hold", t.t(S.ADV_HOLD), pal.good, band(adv, s), pal.good,
                 foot + (if (arrival.isNotEmpty()) " · $arrival" else ""))

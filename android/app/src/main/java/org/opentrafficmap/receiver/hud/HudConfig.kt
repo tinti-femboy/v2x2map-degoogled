@@ -38,6 +38,8 @@ data class HudConfig(
     val showTimeline: Boolean = true,
     val showCams: Boolean = true,
     val historyMin: Int = 5,
+    /** Fill the second between GPS fixes with the phone's accelerometer and gyroscope. */
+    val sensorFusion: Boolean = true,
 
     // --- what counts as an approach
     val lookaheadM: Double = 300.0,

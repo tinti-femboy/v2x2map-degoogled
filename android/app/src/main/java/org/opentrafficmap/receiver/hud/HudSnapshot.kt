@@ -105,4 +105,6 @@ class HudSnapshot(
     val alerts: List<HudAlert>,
     val modelCount: Int,
     val nearestRsuM: Double?,
+    /** Speed, heading and position come from GPS plus the motion sensors, not from GPS alone. */
+    val fused: Boolean = false,
 )

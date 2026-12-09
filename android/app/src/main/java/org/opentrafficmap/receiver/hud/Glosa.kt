@@ -47,6 +47,11 @@ class Advice(
     val windows: List<Window>,
     /** The window the advice aims for ends with a known time. */
     val confident: Boolean,
+    /**
+     * HOLD / SPEED_UP / SLOW_DOWN: seconds until the window the speed band aims at opens (0 = it is open now).
+     * The signal head on the card shows this, so the lamp and the advice talk about the same green.
+     */
+    val aimOpensS: Double? = null,
 ) {
     val hasBand: Boolean get() = kind == AdviceKind.HOLD || kind == AdviceKind.SPEED_UP || kind == AdviceKind.SLOW_DOWN
 
@@ -118,7 +123,8 @@ object Glosa {
                 vMps < chosen.lo -> AdviceKind.SPEED_UP
                 else -> AdviceKind.SLOW_DOWN
             }
-            return Advice(kind, chosen.lo, chosen.hi, eta, arrival, margin, null, nextOpen, windows, !chosen.w.endless)
+            return Advice(kind, chosen.lo, chosen.hi, eta, arrival, margin, null, nextOpen, windows, !chosen.w.endless,
+                aimOpensS = max(chosen.w.opensS, 0.0))
         }
 
         // Nothing reachable: we will have to stand. Aim at the first window that is not already lost even at

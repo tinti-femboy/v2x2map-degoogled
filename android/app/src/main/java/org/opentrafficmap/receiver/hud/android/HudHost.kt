@@ -9,6 +9,7 @@ import android.hardware.SensorManager
 import android.location.Location
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.view.WindowManager
 import androidx.core.view.WindowCompat
@@ -56,6 +57,9 @@ class HudHost(
     private var savedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
     private var brightnessSaved = false
 
+    /** Accelerometer + gyroscope + rotation vector, feeding the engine's dead reckoning while the live HUD is open. */
+    private val motionSensors = MotionSensors(ctx) { t, e, n, w -> live.onMotionSample(t, e, n, w) }
+
     private val sensors = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
     private var lightRegistered = false
@@ -89,13 +93,16 @@ class HudHost(
     }
 
     fun onLocation(loc: Location) {
+        // stamp the fix with when it was measured: it reaches us a few hundred ms later, and the motion sensors
+        // have been running since, so the engine can re-integrate them from the true time of the fix
+        val ageMs = (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1_000_000L
         live.onFix(
             RiderFix(
                 lat = loc.latitude, lon = loc.longitude,
                 speedMps = if (loc.hasSpeed()) loc.speed.toDouble() else null,
                 courseDeg = if (loc.hasBearing()) loc.bearing.toDouble() else null,
                 accuracyM = if (loc.hasAccuracy()) loc.accuracy.toDouble() else 25.0,
-                timeMs = System.currentTimeMillis(),
+                timeMs = System.currentTimeMillis() - (if (ageMs in 0L..2000L) ageMs else 0L),
                 altitudeM = if (loc.hasAltitude()) loc.altitude else null,
             )
         )
@@ -156,6 +163,7 @@ class HudHost(
     fun pause() {
         handler.removeCallbacks(tick)
         unregisterLight()
+        motionSensors.stop()
     }
 
     fun resume() {
@@ -165,6 +173,7 @@ class HudHost(
     fun destroy() {
         handler.removeCallbacksAndMessages(null)
         unregisterLight()
+        motionSensors.stop()
         cues.shutdown()
     }
 
@@ -197,6 +206,12 @@ class HudHost(
         ctl.hide(WindowInsetsCompat.Type.systemBars())
         if (config.theme == HudTheme.AUTO) registerLight() else { unregisterLight(); sensorDark = true }
         updateAmbient()
+        updateMotion()
+    }
+
+    /** Motion sensors run only while the live HUD is on screen and the setting is on (they cost some battery). */
+    private fun updateMotion() {
+        if (visible && !demo && config.sensorFusion) motionSensors.start() else motionSensors.stop()
     }
 
     /** Theme AUTO: dark whenever the app's UI is dark (forced or system); otherwise the ambient light decides. */
@@ -212,6 +227,7 @@ class HudHost(
         }
         WindowCompat.getInsetsController(w, view).show(WindowInsetsCompat.Type.systemBars())
         unregisterLight()
+        motionSensors.stop()
     }
 
     private fun registerLight() {

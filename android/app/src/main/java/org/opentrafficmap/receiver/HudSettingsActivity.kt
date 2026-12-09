@@ -91,6 +91,18 @@ class HudSettingsActivity : AppCompatActivity() {
         switch(tr("Signal timeline", "Signal-Zeitleiste"), tr("Programme of the next light with your arrival marked.", "Programm der nächsten Ampel mit deiner Ankunft."), { cfg().showTimeline }) { v -> change { it.copy(showTimeline = v) } }
         switch(tr("Show other road users (CAM)", "Andere Verkehrsteilnehmer zeigen (CAM)"), null, { cfg().showCams }) { v -> change { it.copy(showCams = v) } }
 
+        // ---------------------------------------------------------- gps & sensors
+        header(tr("GPS & sensors", "GPS & Sensoren"))
+        switch(tr("Fill GPS gaps with motion sensors", "GPS-Lücken mit Bewegungssensoren füllen"),
+            tr("GPS reports once a second. The accelerometer and gyroscope fill the time in between: smoother speed, heading and position. They are checked against every fix and switch themselves off when they disagree, e.g. in a loose mount.",
+                "GPS meldet nur einmal pro Sekunde. Beschleunigungssensor und Gyroskop füllen die Zeit dazwischen: ruhigere Geschwindigkeit, Fahrtrichtung und Position. Jeder GPS-Fix prüft sie, bei Abweichung (z. B. lose Halterung) schalten sie sich selbst ab."),
+            { cfg().sensorFusion }) { v -> change { it.copy(sensorFusion = v) } }
+        val sm = getSystemService(SENSOR_SERVICE) as android.hardware.SensorManager
+        val hasSensors = sm.getDefaultSensor(android.hardware.Sensor.TYPE_ROTATION_VECTOR) != null &&
+            (sm.getDefaultSensor(android.hardware.Sensor.TYPE_LINEAR_ACCELERATION) != null || sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) != null)
+        hint(if (hasSensors) tr("This phone has the sensors needed. The status bar of the HUD shows GPS+IMU while they are in use.", "Dieses Handy hat die nötigen Sensoren. Die Statusleiste des HUD zeigt GPS+IMU, solange sie genutzt werden.")
+            else tr("This phone lacks a rotation-vector sensor or an accelerometer, so only GPS is used.", "Diesem Handy fehlt ein Rotationsvektor-Sensor oder Beschleunigungssensor, es wird nur GPS genutzt."))
+
         // ------------------------------------------------------- intersections
         header(tr("Intersections & signals", "Kreuzungen & Signale"))
         slider(tr("Look-ahead distance", "Vorausschau"), 100f, 600f, 50f, { cfg().lookaheadM.toFloat() }, { "${it.toInt()} m" }) { v -> change { it.copy(lookaheadM = v.toDouble()) } }
@@ -158,6 +170,8 @@ class HudSettingsActivity : AppCompatActivity() {
             "Kreuzungsbild: Fahrstreifen sind mit dem aktuellen Signalzustand eingefärbt, die gestrichelte Linie ist dein Weg zur Haltelinie, der Chip die Entfernung. Dreiecke sind Gefahren, Punkte andere Verkehrsteilnehmer."))
         hint(tr("Analysis page: shaded bands in the speed chart are stops, dots mark stop-line crossings (green = on green, red = on red). In the time–space chart the dashed line projects your arrival.",
             "Analyse-Seite: Schattierte Bänder im Geschwindigkeitsdiagramm sind Halte, Punkte markieren Haltelinien-Überfahrten (grün = bei Grün, rot = bei Rot). Im Zeit-Weg-Diagramm zeigt die gestrichelte Linie deine voraussichtliche Ankunft."))
+        hint(tr("Top bar: GPS accuracy (GPS+IMU when the motion sensors fill the gaps between fixes), age of the last signal message, V2X messages per second.",
+            "Obere Leiste: GPS-Genauigkeit (GPS+IMU, wenn Bewegungssensoren die Lücken zwischen Fixes füllen), Alter der letzten Signalnachricht, V2X-Nachrichten pro Sekunde."))
         hint(tr("Swipe sideways or tap the dots to change page, tap the cross to leave, long-press for these settings.",
             "Seitlich wischen oder auf die Punkte tippen wechselt die Seite, das Kreuz schließt, langes Drücken öffnet diese Einstellungen."))
     }

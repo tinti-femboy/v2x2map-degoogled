@@ -28,6 +28,7 @@ object HudPrefs {
             showTimeline = s.getBoolean("hud_show_timeline", d.showTimeline),
             showCams = s.getBoolean("hud_show_cams", d.showCams),
             historyMin = s.getInt("hud_history_min", d.historyMin).coerceIn(1, 30),
+            sensorFusion = s.getBoolean("hud_sensor_fusion", d.sensorFusion),
             lookaheadM = s.getFloat("hud_lookahead_m", d.lookaheadM.toFloat()).toDouble().coerceIn(100.0, 600.0),
             preferBikeLanes = s.getBoolean("hud_prefer_bike", d.preferBikeLanes),
             spatMaxAgeS = s.getFloat("hud_spat_max_age", d.spatMaxAgeS.toFloat()).toDouble().coerceIn(2.0, 20.0),
@@ -58,6 +59,7 @@ object HudPrefs {
             .putBoolean("hud_show_timeline", c.showTimeline)
             .putBoolean("hud_show_cams", c.showCams)
             .putInt("hud_history_min", c.historyMin)
+            .putBoolean("hud_sensor_fusion", c.sensorFusion)
             .putFloat("hud_lookahead_m", c.lookaheadM.toFloat())
             .putBoolean("hud_prefer_bike", c.preferBikeLanes)
             .putFloat("hud_spat_max_age", c.spatMaxAgeS.toFloat())

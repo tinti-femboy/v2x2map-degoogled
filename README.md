@@ -87,11 +87,14 @@ It needs GPS (the usual location permission) and a receiver that has heard the i
 
 Swipe sideways (or tap the dots) to change pages, tap the ✕ to leave, long-press for the HUD settings. Themes: auto (dark whenever the app is in dark mode, otherwise the ambient-light sensor decides), dark, AMOLED black, light, high contrast.
 
+**GPS between the fixes.** A phone delivers one GPS fix a second. While the live HUD is open, the accelerometer, gyroscope and rotation-vector sensor fill the gaps: the horizontal acceleration is rotated into east/north (so it works however the phone is mounted), projected on your direction of travel and integrated to speed and distance, and the yaw rate turns the heading through bends. Each fix re-anchors position, Doppler speed and course (the sensor samples since the fix's true measurement time are re-integrated, so latency does not matter), the accelerometer bias is learned while GPS says you ride steadily, and a trust factor compares what the sensors predicted with what GPS measured. A phone that sways in a bag or a wrongly oriented sensor lowers the trust until the HUD is back on plain GPS — the status bar shows **GPS+IMU** while the sensors are in use. In a simulated stop-and-go ride the speed error between fixes drops from about 0.7 to 0.1 m/s. Switch it off under *GPS & sensors*.
+
 <details>
 <summary>HUD settings (Settings → Cycling HUD)</summary>
 
 - **Display:** speed unit (km/h, mph, m/s), gauge maximum, theme, mirror image (for a windscreen reflection), keep screen on, maximum brightness, history length
 - **Panels:** intersection drawing, heading-up / north-up, phase ribbon, other road users
+- **GPS & sensors:** fill GPS gaps with the motion sensors
 - **Intersections & signals:** look-ahead distance, prefer bike lanes, discard signal data older than
 - **Speed advice:** on/off, lowest and highest speed worth riding, margin after green starts / before it ends, comfortable braking, reaction time
 - **Alerts:** hazard radius, vibration, tones, spoken cues; a button that plays the cues once
