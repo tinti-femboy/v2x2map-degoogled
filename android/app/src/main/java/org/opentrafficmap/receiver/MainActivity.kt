@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -370,10 +369,6 @@ class MainActivity : AppCompatActivity() {
             }
         }.start()
     }
-
-    /** The UI is in night mode: forced in settings or following the system. */
-    private fun isNightUi() = Prefs.forceDarkMode(this) ||
-        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
     /**
      * Shows the style at [url]. The map is drawn from the style document, which knows nothing of the app's

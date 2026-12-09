@@ -20,6 +20,7 @@ import org.opentrafficmap.receiver.hud.DemoRide
 import org.opentrafficmap.receiver.hud.HudConfig
 import org.opentrafficmap.receiver.hud.HudEngine
 import org.opentrafficmap.receiver.hud.HudTheme
+import org.opentrafficmap.receiver.isNightUi
 import org.opentrafficmap.receiver.hud.RiderFix
 import java.io.File
 
@@ -58,12 +59,14 @@ class HudHost(
     private val sensors = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
     private var lightRegistered = false
+    private var sensorDark = true
     private val lightListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
             val lux = e.values[0]
             // hysteresis: dark below 25 lx, bright again above 80 lx
-            if (view.ambientDark && lux > 80f) view.ambientDark = false
-            else if (!view.ambientDark && lux < 25f) view.ambientDark = true
+            if (sensorDark && lux > 80f) sensorDark = false
+            else if (!sensorDark && lux < 25f) sensorDark = true
+            updateAmbient()
         }
         override fun onAccuracyChanged(s: Sensor?, a: Int) {}
     }
@@ -192,8 +195,12 @@ class HudHost(
         val ctl = WindowCompat.getInsetsController(w, view)
         ctl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         ctl.hide(WindowInsetsCompat.Type.systemBars())
-        if (config.theme == HudTheme.AUTO) registerLight() else { unregisterLight(); view.ambientDark = true }
+        if (config.theme == HudTheme.AUTO) registerLight() else { unregisterLight(); sensorDark = true }
+        updateAmbient()
     }
+
+    /** Theme AUTO: dark whenever the app's UI is dark (forced or system); otherwise the ambient light decides. */
+    private fun updateAmbient() { view.ambientDark = sensorDark || activity.isNightUi() }
 
     private fun restoreWindow() {
         val w = activity.window

@@ -85,7 +85,7 @@ It needs GPS (the usual location permission) and a receiver that has heard the i
 | **Analysis** | distance, time, average / max speed, stops, share of lights crossed on green, red-light waiting, climb · speed history with acceleration strip, stops and crossings · time–space diagram of the approaching light with your projected arrival · ledger of the stop lines you crossed |
 | **V2X** | message-rate chart per message type · stations, RSUs, intersections, signed share · radar of stations and hazards around you · active DENM alerts |
 
-Swipe sideways (or tap the dots) to change pages, tap the ✕ to leave, long-press for the HUD settings. Themes: auto (ambient-light sensor), dark, AMOLED black, light, high contrast.
+Swipe sideways (or tap the dots) to change pages, tap the ✕ to leave, long-press for the HUD settings. Themes: auto (dark whenever the app is in dark mode, otherwise the ambient-light sensor decides), dark, AMOLED black, light, high contrast.
 
 <details>
 <summary>HUD settings (Settings → Cycling HUD)</summary>

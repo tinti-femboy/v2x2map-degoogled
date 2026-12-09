@@ -12,6 +12,8 @@ class UiState(
     val page: Int,
     val demo: Boolean,
     val palette: HudPalette,
+    /** Clock for pulses and sweeps, in ms; the host passes the display's frame time. -1 = use the snapshot's clock. */
+    val animMs: Long = -1L,
 )
 
 /**
@@ -39,8 +41,15 @@ class HudRenderer(density: Float, text: HudText) {
     /** Rect of the close button, valid after [draw]; the view uses it for hit testing. */
     val closeRect = RectF()
 
+    /** True when the last [draw] showed something that moves: the host should keep redrawing every frame. */
+    val animating: Boolean get() = kit.animating
+
+    private var animMs = 0L
+
     fun draw(c: Canvas, w: Float, h: Float, s: HudSnapshot?, ui: UiState) {
         kit.pal = ui.palette
+        kit.animating = false
+        animMs = if (ui.animMs >= 0) ui.animMs else s?.nowMs ?: 0L
         val pal = kit.pal
         kit.rect(c, 0f, 0f, w, h, pal.bg)
         if (s == null) return
@@ -115,7 +124,7 @@ class HudRenderer(density: Float, text: HudText) {
             if (cfg.showScene) {
                 val gaugeH = rest * 0.46f
                 a.set(body.left, y, body.right, y + gaugeH); gauge.draw(c, a, s); y += gaugeH + gap * 0.5f
-                a.set(body.left, y, body.right, body.bottom); scene.draw(c, a, s, s.nowMs)
+                a.set(body.left, y, body.right, body.bottom); scene.draw(c, a, s, animMs)
             } else {
                 a.set(body.left, y, body.right, body.bottom); gauge.draw(c, a, s)
             }
@@ -132,7 +141,7 @@ class HudRenderer(density: Float, text: HudText) {
             val cardH = min(max(body.height() * 0.30f, kitDp(88f)), kitDp(112f))
             a.set(rightX, y, body.right, y + cardH); card.draw(c, a, s); y += cardH + gap
             if (links) { a.set(rightX, y, body.right, y + linksH); card.drawLinks(c, a, s); y += linksH + gap }
-            if (cfg.showScene) { a.set(rightX, y, body.right, body.bottom); scene.draw(c, a, s, s.nowMs) }
+            if (cfg.showScene) { a.set(rightX, y, body.right, body.bottom); scene.draw(c, a, s, animMs) }
         }
     }
 
@@ -170,14 +179,14 @@ class HudRenderer(density: Float, text: HudText) {
             a.set(body.left, y, body.right, y + statsH); network.netStats(c, a, s, 3); y += statsH + gap
             val rest = body.bottom - y
             val radarH = rest * 0.52f
-            a.set(body.left, y, body.right, y + radarH); network.radar(c, a, s, s.nowMs); y += radarH + gap
+            a.set(body.left, y, body.right, y + radarH); network.radar(c, a, s, animMs); y += radarH + gap
             a.set(body.left, y, body.right, body.bottom); network.alerts(c, a, s)
         } else {
             val colW = (body.width() - gap * 2) / 3f
             val statsH = kitDp(104f)
             a.set(body.left, body.top, body.left + colW, body.bottom - statsH - gap); network.rateChart(c, a, s)
             a.set(body.left, body.bottom - statsH, body.left + colW, body.bottom); network.netStats(c, a, s, 3)
-            a.set(body.left + colW + gap, body.top, body.left + colW * 2 + gap, body.bottom); network.radar(c, a, s, s.nowMs)
+            a.set(body.left + colW + gap, body.top, body.left + colW * 2 + gap, body.bottom); network.radar(c, a, s, animMs)
             a.set(body.left + (colW + gap) * 2, body.top, body.right, body.bottom); network.alerts(c, a, s)
         }
     }

@@ -95,7 +95,10 @@ class HudView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     override fun onDraw(canvas: Canvas) {
         val save = canvas.save()
         if (mirror) canvas.scale(-1f, 1f, width / 2f, height / 2f)
-        renderer.draw(canvas, width.toFloat(), height.toFloat(), snapshot, UiState(page, demo, HudPalette.of(theme, ambientDark)))
+        renderer.draw(canvas, width.toFloat(), height.toFloat(), snapshot,
+            UiState(page, demo, HudPalette.of(theme, ambientDark), drawingTime))
         canvas.restoreToCount(save)
+        // Pulses and sweeps run off the display's frame clock; the 10 Hz data tick alone would make them stutter.
+        if (renderer.animating) postInvalidateOnAnimation()
     }
 }

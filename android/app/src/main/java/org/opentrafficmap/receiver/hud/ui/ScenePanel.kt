@@ -332,6 +332,7 @@ class ScenePanel(private val k: Kit) {
         val cx = area.centerX(); val cy = area.centerY() - area.height() * 0.08f
         val maxR = min(area.width(), area.height()) * 0.36f
         // slow radar pulses
+        k.animating = true
         val phase = ((nowMs % 3000L) / 3000f)
         for (i in 0 until 3) {
             val f = (phase + i / 3f) % 1f

@@ -192,6 +192,7 @@ class NetworkPanels(private val k: Kit) {
         k.line(c, cx - radius, cy, cx + radius, cy, k.alpha(pal.text3, 0.25f), 1f, Paint.Cap.BUTT)
         k.line(c, cx, cy - radius, cx, cy + radius, k.alpha(pal.text3, 0.25f), 1f, Paint.Cap.BUTT)
         // sweep
+        k.animating = true
         val sweep = ((nowMs % 4000L) / 4000f) * 360f
         for (i in 0 until 10) {
             k.arc(c, cx, cy, radius / 2f, sweep - 90f - i * 4f, 4.5f, k.alpha(pal.accent, 0.18f * (1f - i / 10f)), radius, Paint.Cap.BUTT)

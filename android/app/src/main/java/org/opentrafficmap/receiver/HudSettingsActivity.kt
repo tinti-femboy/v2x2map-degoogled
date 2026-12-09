@@ -76,7 +76,7 @@ class HudSettingsActivity : AppCompatActivity() {
             listOf(tr("Automatic", "Automatisch") to 0.0, "30" to 30.0, "40" to 40.0, "50" to 50.0, "60" to 60.0, "80" to 80.0), { cfg().gaugeMax }) { v -> change { it.copy(gaugeMax = v) } }
         hint(tr("Fixed maxima are in the unit chosen above. Automatic grows with your top speed.", "Feste Werte gelten in der oben gewählten Einheit. Automatisch passt sich der Höchstgeschwindigkeit an."))
         choice(tr("Theme", "Design"),
-            listOf(tr("Automatic (ambient light)", "Automatisch (Umgebungslicht)") to HudTheme.AUTO, tr("Dark", "Dunkel") to HudTheme.DARK,
+            listOf(tr("Automatic (dark mode, else ambient light)", "Automatisch (Dunkelmodus, sonst Umgebungslicht)") to HudTheme.AUTO, tr("Dark", "Dunkel") to HudTheme.DARK,
                 tr("AMOLED black", "AMOLED-Schwarz") to HudTheme.AMOLED, tr("Light", "Hell") to HudTheme.LIGHT,
                 tr("High contrast (sunlight)", "Hoher Kontrast (Sonne)") to HudTheme.CONTRAST), { cfg().theme }) { v -> change { it.copy(theme = v) } }
         switch(tr("Mirror image", "Spiegelbild"), tr("For a phone lying flat under the windshield or in a HUD reflector.", "Für ein Handy flach unter der Scheibe oder in einem HUD-Reflektor.")

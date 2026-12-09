@@ -19,6 +19,9 @@ enum class Face { REGULAR, MEDIUM, BOLD, MONO }
 class Kit(val density: Float, var pal: HudPalette, val text: HudText) {
 
     private val p = Paint().apply { isAntiAlias = true }
+
+    /** Set by a panel while it draws something that moves; the host then redraws on every display frame. */
+    var animating = false
     val path = Path()
     val r = RectF()
     val r2 = RectF()

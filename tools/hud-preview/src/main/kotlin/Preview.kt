@@ -100,14 +100,16 @@ fun findCruise(speeds: List<Double>, startD: Double, endD: Double, pred: (HudSna
 var previewTheme = HudTheme.DARK
 var previewGerman = false
 
-fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: Float, theme: HudTheme = previewTheme, demo: Boolean = true, german: Boolean = previewGerman) {
+/** Returns whether the frame contains something that moves, i.e. whether the Android view would keep redrawing. */
+fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: Float, theme: HudTheme = previewTheme, demo: Boolean = true, german: Boolean = previewGerman, animMs: Long = -1L): Boolean {
     val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
     val c = Canvas(img)
     val r = HudRenderer(density, HudText.of(german))
-    r.draw(c, w.toFloat(), h.toFloat(), snap, UiState(page, demo, HudPalette.of(theme)))
+    r.draw(c, w.toFloat(), h.toFloat(), snap, UiState(page, demo, HudPalette.of(theme), animMs))
     c.dispose()
     ImageIO.write(img, "png", file)
     println("wrote $file")
+    return r.animating
 }
 
 fun main(args: Array<String>) {
@@ -177,4 +179,32 @@ fun main(args: Array<String>) {
         val eng = HudEngine(HudConfig())
         render(File(out, "ride-idle.png"), eng.snapshot(T0), 0, pw, ph, density)
     }
+    // The searching pulse and the radar sweep run off the display's frame clock (animMs), not the snapshot's 10 Hz clock.
+    if (want("anim")) {
+        val idle = HudEngine(HudConfig()).snapshot(T0)
+        fun px(f: File) = ImageIO.read(f)
+        var prev: BufferedImage? = null
+        for (t in listOf(0L, 400L, 800L, 1200L, 1600L)) {
+            val f = File(out, "anim-idle-$t.png")
+            val moving = render(f, idle, 0, pw, ph, density, animMs = t)
+            check(moving) { "idle scene must request per-frame redraws" }
+            val img = px(f)
+            prev?.let { p -> check(!sameImage(p, img)) { "idle pulse did not move between frames (t=$t)" } }
+            prev = img
+        }
+        // the same snapshot clock, different frame clocks -> different pictures (the pulse is not tied to the 10 Hz tick)
+        check(render(File(out, "anim-radar.png"), idle, 2, pw, ph, density, animMs = 1000L)) { "radar page must request per-frame redraws" }
+        // a quiet page (analysis charts) must not keep the display busy
+        check(!render(File(out, "anim-analysis.png"), idle, 1, pw, ph, density, animMs = 1000L)) { "analysis page must not animate" }
+        val m = findCruise(listOf(0.0), 22.0, 22.0) { it.approach?.advice?.kind == AdviceKind.GO }
+        if (m != null) check(!render(File(out, "anim-approach.png"), m.snap(), 0, pw, ph, density, animMs = 1000L)) { "an approach scene is static and must not animate" }
+        else println("approach for the static check not reached")
+        println("anim: OK")
+    }
+}
+
+private fun sameImage(a: BufferedImage, b: BufferedImage): Boolean {
+    if (a.width != b.width || a.height != b.height) return false
+    for (y in 0 until a.height) for (x in 0 until a.width) if (a.getRGB(x, y) != b.getRGB(x, y)) return false
+    return true
 }
