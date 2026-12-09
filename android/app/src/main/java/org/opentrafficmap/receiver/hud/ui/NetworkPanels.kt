@@ -139,7 +139,7 @@ class NetworkPanels(private val k: Kit) {
             k.text(c, tl.label.uppercase(), l + k.dp(10f), tp + k.dp(16f), k.fit(tl.label.uppercase(), cw - k.dp(18f), 10f, Face.BOLD, 6.5f, 0.08f), pal.text3, Paint.Align.LEFT, Face.BOLD, 0.08f)
             val size = k.fit(tl.value, cw - k.dp(20f), min(24f, ch / k.density * 0.42f), Face.BOLD, 12f)
             k.text(c, tl.value, l + k.dp(10f), tp + ch * 0.68f, size, tl.color, Paint.Align.LEFT, Face.BOLD)
-            if (tl.sub.isNotEmpty()) k.text(c, tl.sub, l + cw - k.dp(10f), tp + ch - k.dp(8f), 10f, pal.text2, Paint.Align.RIGHT, Face.MEDIUM)
+            if (tl.sub.isNotEmpty()) k.text(c, tl.sub, l + cw - k.dp(10f), tp + ch - k.dp(8f), k.fit(tl.sub, cw - k.dp(18f), 10f, Face.MEDIUM, 7f), pal.text2, Paint.Align.RIGHT, Face.MEDIUM)
         }
     }
 

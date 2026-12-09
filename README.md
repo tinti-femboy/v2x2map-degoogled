@@ -60,12 +60,45 @@ The board supports 5.9 GHz IEEE 802.11p; the firmware drives it as a sniffer and
 | **Compass mode** | Bearing-up FAB rotates the map to keep your heading at the top |
 | **Own GPS track** | Optional blue polyline traces your route |
 | **Auto-follow** | Map pans with you; zoom stays as set |
+| **Cycling HUD** | Full-screen handlebar display: speed, next traffic light with countdown, speed advice, intersection drawing, ride analytics, V2X radar — see [Cycling HUD](#cycling-hud) |
 | **Geiger-counter mode** | Audio + haptic tick on every frame, distinct beep + buzz on DENM hazard |
 | **BLE + USB auto-reconnect** | Exponential-backoff reconnect on cable pull or BT drop — no user interaction |
 | **Offline maps** | MapLibre offline regions + tile cache up to 600 MB |
 | **PCAP recording** | One tap records to standard `.pcap`; open directly in Wireshark (link type 105 = IEEE 802.11) |
 | **Multi-broker MQTT** | One input field per broker, add/remove with + / 🗑; per-type message filter |
 | **i18n** | English default, German for German-locale devices — all UI, errors and notifications |
+
+---
+
+## Cycling HUD
+
+A full-screen heads-up display for the handlebar mount. Open it with the speedometer button above the compass button; long-press that button for the **demo ride** (no hardware needed). Close it with the ✕ or the back button.
+
+It needs GPS (the usual location permission) and a receiver that has heard the intersection's **MAPEM** (geometry) and **SPATEM** (signal timing). The geometry of every signalised intersection it has seen is kept in the app's private storage, so it is already known the next time you pass.
+
+**How the advice is made.** Your GPS track is matched to the ingress lanes of nearby intersections (bike lanes preferred, switchable). The lane's connections name the signal groups that apply to you, the SPATEM time marks become a forecast of the next phases, and from distance, speed and forecast the HUD works out the speeds at which you cross the stop line inside a green window — with a margin at the start and at the end of the green, so the advice survives a late reaction. The result is one of *hold*, *speed up*, *ease off*, *stop*, *wait*, *go* or *clear* (amber too close to stop for). A band is only ever recommended for greens the roadside unit has actually announced; when none can be reached the HUD says *stop* and estimates how long you will stand.
+
+| Page | What it shows |
+|---|---|
+| **Ride** | next-light card (colour, seconds left, advice) · phase ribbon with your ETA, the arrival window that catches green and a strip of all signal groups of the junction · speed gauge with the recommended band, the speed limit and the RSU's advisory speed on the rim · heading-up drawing of the intersection with lanes, live signal states, your track, other road users (CAM) and hazards (DENM) |
+| **Analysis** | distance, time, average / max speed, stops, share of lights crossed on green, red-light waiting, climb · speed history with acceleration strip, stops and crossings · time–space diagram of the approaching light with your projected arrival · ledger of the stop lines you crossed |
+| **V2X** | message-rate chart per message type · stations, RSUs, intersections, signed share · radar of stations and hazards around you · active DENM alerts |
+
+Swipe sideways (or tap the dots) to change pages, tap the ✕ to leave, long-press for the HUD settings. Themes: auto (ambient-light sensor), dark, AMOLED black, light, high contrast.
+
+<details>
+<summary>HUD settings (Settings → Cycling HUD)</summary>
+
+- **Display:** speed unit (km/h, mph, m/s), gauge maximum, theme, mirror image (for a windscreen reflection), keep screen on, maximum brightness, history length
+- **Panels:** intersection drawing, heading-up / north-up, phase ribbon, other road users
+- **Intersections & signals:** look-ahead distance, prefer bike lanes, discard signal data older than
+- **Speed advice:** on/off, lowest and highest speed worth riding, margin after green starts / before it ends, comfortable braking, reaction time
+- **Alerts:** hazard radius, vibration, tones, spoken cues; a button that plays the cues once
+- **Demo & data:** start the demo ride, forget learned intersections, reset the HUD settings
+
+</details>
+
+**Limits worth knowing.** Phone GPS is good to a few metres, so the stop line distance is too; the advice is a recommendation, not a guarantee — keep your eyes on the road and obey the real signal. SPATEM time marks are only as good as the roadside unit's clock; the HUD uses the RSU's own timestamp when it sends one. Everything runs on the phone.
 
 ---
 
@@ -158,6 +191,22 @@ python its_g5_bridge.py --port COMx --node-id <mac-without-colons>
 ```
 
 Dashboard at `http://127.0.0.1:8080`. Default MQTT broker: `mqtts://cits1.opentrafficmap.org:8883`.
+
+</details>
+
+<details>
+<summary>Tests and the HUD preview tool</summary>
+
+```bash
+# decoders (checked against ASN.1 reference vectors), signal forecast, speed advice, simulated rides
+cd android && ./gradlew :app:testDebugUnitTest
+
+# render the HUD pages to PNG on a plain JVM — no phone or emulator needed
+gradle -p tools/hud-preview run --args="/tmp/hud-shots"                    # all scenarios
+gradle -p tools/hud-preview run --args="/tmp/hud-shots slow light de"      # one scenario, light theme, German
+```
+
+`tools/cits-vectors/gen_vectors.py` regenerates the SPATEM/MAPEM test vectors and the demo-ride assets with an independent ASN.1 implementation (instructions in its header).
 
 </details>
 

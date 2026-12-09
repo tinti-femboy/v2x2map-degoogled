@@ -62,7 +62,7 @@ enum class S(val en: String, val de: String) {
     IDLE_MAP_ONLY("MAP only", "nur MAP"),
 
     STATS_DISTANCE("DISTANCE", "STRECKE"),
-    STATS_MOVING("MOVING", "IN BEWEGUNG"),
+    STATS_MOVING("MOVING", "BEWEGT"),
     STATS_AVG("AVG", "Ø"),
     STATS_MAX("MAX", "MAX"),
     STATS_STOPS("STOPS", "HALTE"),

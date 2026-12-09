@@ -84,13 +84,6 @@ class GaugePanel(private val k: Kit) {
             k.linePx(c, cx + ((radius - sw * 0.7f) * cos(a)).toFloat(), cy + ((radius - sw * 0.7f) * sin(a)).toFloat(),
                 cx + ((radius + sw * 0.7f) * cos(a)).toFloat(), cy + ((radius + sw * 0.7f) * sin(a)).toFloat(), pal.bad, k.dp(2.4f), Paint.Cap.BUTT)
         }
-        // advisory speed announced by the RSU: small pointer outside the rim
-        s.approach?.primary?.forecast?.advisory?.speedMps?.let { adv2 ->
-            val f = unit.fromMps(adv2) / top
-            if (f in 0.0..1.0) k.arrow(c, cx + ((rim + sw * 1.3f) * cos(Math.toRadians(ang(f).toDouble()))).toFloat(),
-                cy + ((rim + sw * 1.3f) * sin(Math.toRadians(ang(f).toDouble()))).toFloat(), sw * 0.55f, ang(f) + 90f + 180f, pal.accent)
-        }
-
         // value arc as a gradient of short segments
         if (frac > 0.002) {
             val n = (frac * 60).toInt().coerceAtLeast(1)
@@ -100,6 +93,7 @@ class GaugePanel(private val k: Kit) {
                 k.arc(c, cx, cy, radius, ang(f0), (ang(f1) - ang(f0)) + 0.7f, colorAt(f0), sw, Paint.Cap.BUTT)
             }
             if (frac > 0.04) k.circle(c, cx + (radius * cos(Math.toRadians(start.toDouble()))).toFloat(), cy + (radius * sin(Math.toRadians(start.toDouble()))).toFloat(), sw / 2f, colorAt(0.0))
+            advisoryMarker(c, cx, cy, radius, sw, top, s)
             val ea = Math.toRadians(ang(frac).toDouble())
             val ex = cx + (radius * cos(ea)).toFloat()
             val ey = cy + (radius * sin(ea)).toFloat()
@@ -107,6 +101,7 @@ class GaugePanel(private val k: Kit) {
             k.circle(c, ex, ey, sw * 0.82f, pal.text)
             k.circle(c, ex, ey, sw * 0.5f, colorAt(frac))
         } else {
+            advisoryMarker(c, cx, cy, radius, sw, top, s)
             val ea = Math.toRadians(start.toDouble())
             k.circle(c, cx + (radius * cos(ea)).toFloat(), cy + (radius * sin(ea)).toFloat(), sw * 0.8f, pal.text)
         }
@@ -132,6 +127,19 @@ class GaugePanel(private val k: Kit) {
             (if (acc > 0) "▲ " else "▼ ") + Fmt.signed(acc, 1) + " m/s²"
         val accCol = if (!s.hasFix) pal.bad else if (abs(acc) < 0.12) pal.text3 else if (acc > 0) pal.accent else pal.warn
         k.text(c, accText, cx, cy + radius * 0.93f, radius / k.density * 0.125f, accCol, Paint.Align.CENTER, Face.MEDIUM)
+    }
+
+    /** The speed the signal itself advises (SPATEM advisory speed): a diamond on the track, so it never leaves the gauge. */
+    private fun advisoryMarker(c: Canvas, cx: Float, cy: Float, radius: Float, sw: Float, top: Double, s: HudSnapshot) {
+        val adv = s.approach?.primary?.forecast?.advisory?.speedMps ?: return
+        val f = s.config.unit.fromMps(adv) / top
+        if (f !in 0.0..1.0) return
+        val a = Math.toRadians(ang(f).toDouble())
+        val x = cx + (radius * cos(a)).toFloat()
+        val y = cy + (radius * sin(a)).toFloat()
+        val r = sw * 0.7f
+        k.polygon(c, k.pal.bg, x, y - r * 1.35f, x + r * 1.1f, y, x, y + r * 1.35f, x - r * 1.1f, y)
+        k.polygon(c, k.pal.accent, x, y - r, x + r * 0.8f, y, x, y + r, x - r * 0.8f, y)
     }
 
     private fun colorAt(f: Double): Int {

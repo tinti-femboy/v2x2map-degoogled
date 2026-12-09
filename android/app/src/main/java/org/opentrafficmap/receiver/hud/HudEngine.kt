@@ -12,6 +12,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+private const val MAX_EVENTS = 32
+
 /**
  * The brain of the cycling HUD. Feed it GPS fixes and received V2X frames; ask it for a [HudSnapshot]
  * whenever the screen wants to redraw. Everything is pure Kotlin (no Android types) so it can be
@@ -35,6 +37,12 @@ class HudEngine(config: HudConfig = HudConfig()) {
     @Volatile var mapSink: ((Int, ByteArray) -> Unit)? = null
 
     private val events = ArrayDeque<HudEvent>()
+
+    /** Queues a cue; when nobody drains the queue (HUD closed, demo showing) the oldest cues fall off. */
+    private fun post(e: HudEvent) {
+        events.addLast(e)
+        while (events.size > MAX_EVENTS) events.removeFirst()
+    }
 
     // edge detection for cues
     private var evColor: SignalColor? = null
@@ -115,7 +123,7 @@ class HudEngine(config: HudConfig = HudConfig()) {
                 remainingS = fc?.remainingS, speedMps = c.speedMps, waitedS = ride.waitedAtCurrentSignal(),
             )
         )
-        events.addLast(HudEvent.Crossed(color))
+        post(HudEvent.Crossed(color))
     }
 
     private fun primaryForecast(a: Approach, nowMs: Long): SignalForecast? {
@@ -273,7 +281,7 @@ class HudEngine(config: HudConfig = HudConfig()) {
                 seen += h.key
                 val rel = course?.let { Geo.angleDiff(Geo.bearingDeg(lat, lon, h.lat, h.lon), it) }
                 alerts += HudAlert(AlertKind.HAZARD, if (d < 150) 2 else 1, d, rel, h.cause, "hazard:" + h.key)
-                if (knownHazards.add(h.key)) events.addLast(HudEvent.NewHazard(h.cause, d))
+                if (knownHazards.add(h.key)) post(HudEvent.NewHazard(h.cause, d))
             }
             knownHazards.retainAll(seen)
         }
@@ -298,7 +306,7 @@ class HudEngine(config: HudConfig = HudConfig()) {
 
         val color = a.primary?.forecast?.color?.takeIf { a.fresh }
         if (color != null && evColor != null && color != evColor && a.distM in -2.0..220.0 && color != SignalColor.UNKNOWN) {
-            events.addLast(HudEvent.LightChanged(color, a.distM))
+            post(HudEvent.LightChanged(color, a.distM))
         }
         if (color != null) evColor = color
 
@@ -312,7 +320,7 @@ class HudEngine(config: HudConfig = HudConfig()) {
             }
             evAdviceCued = true
             if (cue) {
-                events.addLast(HudEvent.AdviceChanged(kind, a.advice.loMps, a.advice.hiMps))
+                post(HudEvent.AdviceChanged(kind, a.advice.loMps, a.advice.hiMps))
                 evLastCue = nowMs; evLastCueKind = kind
             }
         }

@@ -70,7 +70,7 @@ class AnalysisPanels(private val k: Kit) {
             val valueDp = min(26f, ch / k.density * 0.42f)
             val size = k.fit(tl.value, cw - k.dp(20f), valueDp, Face.BOLD, 12f)
             k.text(c, tl.value, l + k.dp(10f), tp + ch * 0.66f, size, tl.color, Paint.Align.LEFT, Face.BOLD)
-            if (tl.sub.isNotEmpty()) k.text(c, tl.sub, l + k.dp(10f), tp + ch - k.dp(8f), 10f, pal.text2, Paint.Align.LEFT, Face.MEDIUM)
+            if (tl.sub.isNotEmpty()) k.text(c, tl.sub, l + k.dp(10f), tp + ch - k.dp(8f), k.fit(tl.sub, cw - k.dp(18f), 10f, Face.MEDIUM, 7f), pal.text2, Paint.Align.LEFT, Face.MEDIUM)
         }
     }
 

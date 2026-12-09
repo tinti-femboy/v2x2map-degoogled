@@ -57,7 +57,8 @@ class HudView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             val x = if (mirror) width - e.x else e.x
             val dp = resources.displayMetrics.density
-            if (renderer.closeRect.contains(x - 0f, e.y) || (x < renderer.closeRect.right + 8 * dp && e.y < renderer.closeRect.bottom + 8 * dp)) {
+            // generous hit area around the cross: it is the one control that must work with gloves and bumps
+            if (x < renderer.closeRect.right + 8 * dp && e.y < renderer.closeRect.bottom + 8 * dp) {
                 listener?.onHudClose(); return true
             }
             // top-right corner: dots and demo badge

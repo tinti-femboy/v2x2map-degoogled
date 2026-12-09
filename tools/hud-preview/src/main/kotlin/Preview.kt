@@ -1,6 +1,11 @@
 package preview
 
 import android.graphics.Canvas
+import org.opentrafficmap.receiver.Frame
+import org.opentrafficmap.receiver.ItsG5Decoder.MsgType
+import org.opentrafficmap.receiver.cits.Geo
+import org.opentrafficmap.receiver.cits.MapemParser
+import org.opentrafficmap.receiver.cits.SpatemParser
 import org.opentrafficmap.receiver.hud.AdviceKind
 import org.opentrafficmap.receiver.hud.DemoAssets
 import org.opentrafficmap.receiver.hud.DemoRide
@@ -8,6 +13,7 @@ import org.opentrafficmap.receiver.hud.HudConfig
 import org.opentrafficmap.receiver.hud.HudEngine
 import org.opentrafficmap.receiver.hud.HudSnapshot
 import org.opentrafficmap.receiver.hud.HudTheme
+import org.opentrafficmap.receiver.hud.RiderFix
 import org.opentrafficmap.receiver.hud.ui.HudPalette
 import org.opentrafficmap.receiver.hud.ui.HudRenderer
 import org.opentrafficmap.receiver.hud.ui.HudText
@@ -51,7 +57,50 @@ fun runFor(mode: DemoRide.Mode, offset: Int, seconds: Int, cfg: HudConfig = HudC
     return Moment(eng, ride, t)
 }
 
-fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: Float, theme: HudTheme = HudTheme.DARK, demo: Boolean = true, german: Boolean = false) {
+
+/**
+ * A rider on arm 0 of the demo junction that holds a constant [speedMps] (0 = parked) from [startD] metres before the
+ * junction centre while the demo signal programme runs, shifted by [offsetS] seconds. Lets a scenario pick exactly the
+ * moment of the signal cycle it wants to look at, which the self-braking [DemoRide] rider does not.
+ */
+fun cruise(speedMps: Double, startD: Double, offsetS: Int, seconds: Int, cfg: HudConfig = HudConfig()): Moment {
+    val a = assets()
+    val spat = a.spatPdus.map { SpatemParser.parsePdu(it, 0) }
+    val map = MapemParser.parsePdu(a.mapPdu, 0)
+    val eng = HudEngine(cfg)
+    var seq = 0L
+    val ref = DemoRide.REF_LAT to DemoRide.REF_LON
+    fun frame(now: Long, type: MsgType, sp: org.opentrafficmap.receiver.cits.SpatMessage? = null, mp: org.opentrafficmap.receiver.cits.MapMessage? = null, pdu: ByteArray? = null) =
+        Frame(seq++, now / 1000, (now % 1000) * 1000, ByteArray(0), null, type, 9001L, 15, ref, null, null, secured = true, spat = sp, mapMsg = mp, mapPdu = pdu)
+    eng.onFrame(frame(T0, MsgType.MAPEM, mp = map, pdu = a.mapPdu), T0)
+    var d = startD
+    for (k in 0..seconds) {
+        val now = T0 + k * 1000L
+        spat[(k + offsetS) % spat.size]?.let { eng.onFrame(frame(now, MsgType.SPATEM, sp = it), now) }
+        val x = DemoRide.LANE_OFFSET
+        val y = -d
+        eng.onFix(RiderFix(DemoRide.REF_LAT + y / Geo.mPerDegLat(DemoRide.REF_LAT), DemoRide.REF_LON + x / Geo.mPerDegLon(DemoRide.REF_LAT),
+            speedMps, 0.0, 3.0, now))
+        d -= speedMps
+    }
+    return Moment(eng, DemoRide(eng, a, T0), T0 + seconds * 1000L)
+}
+
+/** First moment (over cycle offsets, speeds) at which a constant-speed rider is [distM] from the junction centre and [pred] holds. */
+fun findCruise(speeds: List<Double>, startD: Double, endD: Double, pred: (HudSnapshot) -> Boolean): Moment? {
+    for (v in speeds) for (off in 0 until 90 step 3) {
+        val secs = if (v < 0.1) 12 else ((startD - endD) / v).toInt()
+        val m = cruise(v, startD, off, secs)
+        if (pred(m.engine.snapshot(m.nowMs))) return m
+    }
+    return null
+}
+
+/** Set from the command line: `<outdir> [scenario] [THEME] [de]`. */
+var previewTheme = HudTheme.DARK
+var previewGerman = false
+
+fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: Float, theme: HudTheme = previewTheme, demo: Boolean = true, german: Boolean = previewGerman) {
     val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
     val c = Canvas(img)
     val r = HudRenderer(density, HudText.of(german))
@@ -64,7 +113,9 @@ fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: F
 fun main(args: Array<String>) {
     System.setProperty("java.awt.headless", "true")
     val out = File(args.getOrNull(0) ?: "build/previews").also { it.mkdirs() }
-    val only = args.getOrNull(1)
+    val only = args.getOrNull(1)?.takeIf { it != "all" }
+    args.getOrNull(2)?.let { n -> previewTheme = HudTheme.valueOf(n.uppercase()) }
+    previewGerman = args.getOrNull(3) == "de"
     fun want(n: String) = only == null || only == n
     if (only == "dump") {
         val a = assets()
@@ -89,11 +140,21 @@ fun main(args: Array<String>) {
         render(File(out, "ride-$name-land.png"), s, 0, ph, pw, density)
     }
     hold("hold", DemoRide.Mode.FOLLOW, 0, 160) { it.approach?.advice?.kind == AdviceKind.HOLD && it.approach.distM < 120 }
-    hold("slow", DemoRide.Mode.FOLLOW, 0, 160) { it.approach?.advice?.kind == AdviceKind.SLOW_DOWN && it.approach.distM < 150 }
-    hold("speedup", DemoRide.Mode.FOLLOW, 0, 160) { it.approach?.advice?.kind == AdviceKind.SPEED_UP && it.approach.distM < 150 }
+    fun found(name: String, m: Moment?, page: Int = 0) {
+        if (!want(name)) return
+        if (m == null) { println("scenario $name not reached"); return }
+        val snap = m.engine.snapshot(m.nowMs)
+        render(File(out, "ride-$name.png"), snap, page, pw, ph, density)
+        render(File(out, "ride-$name-land.png"), snap, page, ph, pw, density)
+    }
+    // constant-speed riders at a chosen point of the signal programme
+    if (want("slow")) found("slow", findCruise(listOf(6.1, 7.0, 5.0), 230.0, 110.0) { it.approach?.advice?.kind == AdviceKind.SLOW_DOWN })
+    if (want("speedup")) found("speedup", findCruise(listOf(5.0, 6.1, 4.0), 230.0, 110.0) { it.approach?.advice?.kind == AdviceKind.SPEED_UP })
     hold("stop", DemoRide.Mode.NAIVE, 0, 160) { it.approach?.advice?.kind == AdviceKind.STOP && it.approach.distM < 70 }
     hold("wait", DemoRide.Mode.NAIVE, 0, 200) { it.approach?.advice?.kind == AdviceKind.WAIT }
-    hold("go", DemoRide.Mode.NAIVE, 0, 240) { it.approach?.advice?.kind == AdviceKind.GO }
+    // a queued rider (parked 14 m before the line) while the light is green, and one at the line while it is red
+    if (want("go")) found("go", findCruise(listOf(0.0), 22.0, 22.0) { it.approach?.advice?.kind == AdviceKind.GO })
+    if (want("line")) found("line", findCruise(listOf(0.0), 8.5, 8.5) { it.approach?.advice?.kind == AdviceKind.NONE && it.approach.primary?.forecast?.color?.isRedFamily == true })
     // analysis + V2X pages after a few minutes of riding (mixed advice-following and naive laps)
     if (want("pages")) {
         val m = runFor(DemoRide.Mode.MIXED, 0, 300)

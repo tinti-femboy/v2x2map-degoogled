@@ -146,6 +146,20 @@ class HudSettingsActivity : AppCompatActivity() {
                 .setPositiveButton(android.R.string.ok) { _, _ -> HudPrefs.reset(this); SettingsBus.hudChanged(); recreate() }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
+
+        // ---------------------------------------------------------------- legend
+        header(tr("How to read the HUD", "So liest du das HUD"))
+        hint(tr("Ring: seconds left in the current phase of the light ahead.", "Ring: verbleibende Sekunden der aktuellen Phase der Ampel vor dir."))
+        hint(tr("Phase ribbon: what the light does next. White marker = when you arrive at your current speed; green bracket = arrival times that catch a green.",
+            "Phasenband: was die Ampel als Nächstes tut. Weiße Marke = deine Ankunft bei aktueller Geschwindigkeit; grüne Klammer = Ankunftszeiten, die ein Grün erwischen."))
+        hint(tr("Speed dial: coloured band on the rim = recommended speed, red tick = speed limit, small blue pointer = advisory speed sent by the signal.",
+            "Tacho: farbiges Band am Rand = empfohlene Geschwindigkeit, rote Marke = Tempolimit, kleiner blauer Zeiger = von der Ampel gesendete Richtgeschwindigkeit."))
+        hint(tr("Intersection drawing: lanes are tinted with their live signal state, the dashed line is your path to the stop line and the chip its distance. Triangles are hazards, dots are other road users.",
+            "Kreuzungsbild: Fahrstreifen sind mit dem aktuellen Signalzustand eingefärbt, die gestrichelte Linie ist dein Weg zur Haltelinie, der Chip die Entfernung. Dreiecke sind Gefahren, Punkte andere Verkehrsteilnehmer."))
+        hint(tr("Analysis page: shaded bands in the speed chart are stops, dots mark stop-line crossings (green = on green, red = on red). In the time–space chart the dashed line projects your arrival.",
+            "Analyse-Seite: Schattierte Bänder im Geschwindigkeitsdiagramm sind Halte, Punkte markieren Haltelinien-Überfahrten (grün = bei Grün, rot = bei Rot). Im Zeit-Weg-Diagramm zeigt die gestrichelte Linie deine voraussichtliche Ankunft."))
+        hint(tr("Swipe sideways or tap the dots to change page, tap the cross to leave, long-press for these settings.",
+            "Seitlich wischen oder auf die Punkte tippen wechselt die Seite, das Kreuz schließt, langes Drücken öffnet diese Einstellungen."))
     }
 
     // ------------------------------------------------------------------- rows

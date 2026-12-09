@@ -53,6 +53,7 @@ class HudHost(
     private var demo = false
     private var config: HudConfig = live.config
     private var savedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+    private var brightnessSaved = false
 
     private val sensors = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
     private val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -95,7 +96,7 @@ class HudHost(
                 altitudeM = if (loc.hasAltitude()) loc.altitude else null,
             )
         )
-        if (!visible) live.drainEvents()
+        if (!visible || demo) live.drainEvents()
     }
 
     /** Settings changed (from the HUD settings screen): re-read and apply immediately. */
@@ -184,7 +185,8 @@ class HudHost(
         view.mirror = config.mirror
         if (config.keepScreenOn) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val lp = w.attributes
-        if (savedBrightness == WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) savedBrightness = lp.screenBrightness
+        // remember the window's own brightness setting once, however often the HUD is re-applied
+        if (!brightnessSaved) { savedBrightness = lp.screenBrightness; brightnessSaved = true }
         lp.screenBrightness = if (config.maxBrightness) 1f else savedBrightness
         w.attributes = lp
         val ctl = WindowCompat.getInsetsController(w, view)
@@ -195,10 +197,12 @@ class HudHost(
 
     private fun restoreWindow() {
         val w = activity.window
-        val lp = w.attributes
-        lp.screenBrightness = savedBrightness
-        w.attributes = lp
-        savedBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        if (brightnessSaved) {
+            val lp = w.attributes
+            lp.screenBrightness = savedBrightness
+            w.attributes = lp
+            brightnessSaved = false
+        }
         WindowCompat.getInsetsController(w, view).show(WindowInsetsCompat.Type.systemBars())
         unregisterLight()
     }
