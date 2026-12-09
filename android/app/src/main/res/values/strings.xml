@@ -94,6 +94,7 @@
     <string name="display_section">Display</string>
     <string name="keep_screen_on_label">Keep screen on</string>
     <string name="dark_mode_label">Force dark mode</string>
+    <string name="dark_map_label">Dark map in dark mode</string>
 
     <!-- Reset -->
     <string name="reset">Reset map &amp; log</string>

@@ -55,6 +55,7 @@ The board supports 5.9 GHz IEEE 802.11p; the firmware drives it as a sniffer and
 | Feature | Description |
 |---|---|
 | **Live map** | MapLibre Native vector map (OpenStreetMap data from basemap.netzkarte.app), styles picked from the server; no Google dependencies |
+| **Dark map** | In dark mode (forced in settings, or following the system) the base map is darkened too, whatever style the server offers — see [Dark map](#dark-map) |
 | **Grouped frame log** | One row per station (MAC); expandable to last 20 frames; shows type icon, speed, distance, 🔒/🔓 secured |
 | **CAM markers** | One marker per vehicle, updated in-place with baked-in heading + speed label |
 | **Compass mode** | Bearing-up FAB rotates the map to keep your heading at the top |
@@ -193,6 +194,15 @@ python its_g5_bridge.py --port COMx --node-id <mac-without-colons>
 Dashboard at `http://127.0.0.1:8080`. Default MQTT broker: `mqtts://cits1.opentrafficmap.org:8883`.
 
 </details>
+
+### Dark map
+
+Android's dark mode only restyles the app's own views; the map is drawn from a style document that has no notion of it. So in a dark UI the app fetches the selected style, recolours it and loads the result (`DarkStyle.kt`):
+
+- colours are remapped by what they paint, not simply inverted: land, water, parks and buildings become dark surfaces; roads and rails stay *lighter* than the land they cross; labels and icons become light with dark halos,
+- plain colours, expressions (`interpolate`, `step`, `match`, `case`, `coalesce`, `rgb[a]`, …) and legacy zoom functions are handled; raster layers are dimmed; styles that are dark already are left alone,
+- the original style is cached for offline use, and any failure (offline without a cached copy, an unreadable style) falls back to the original light style,
+- **Settings → Dark map in dark mode** switches it off if you prefer a light map in a dark UI.
 
 <details>
 <summary>Tests and the HUD preview tool</summary>

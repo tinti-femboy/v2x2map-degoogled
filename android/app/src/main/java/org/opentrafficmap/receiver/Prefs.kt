@@ -23,6 +23,7 @@ object Prefs {
     private const val KEY_MAP_LAYER       = "map_layer"
     private const val KEY_MQTT_FILTER     = "mqtt_filter"
     private const val KEY_FORCE_DARK      = "force_dark_mode"
+    private const val KEY_DARK_MAP        = "dark_map"
     private const val KEY_OWN_TRACK       = "own_track"
     private const val KEY_COMPASS_MODE    = "compass_mode"
 
@@ -121,6 +122,13 @@ object Prefs {
 
     fun setForceDarkMode(ctx: Context, on: Boolean) =
         prefs(ctx).edit { putBoolean(KEY_FORCE_DARK, on) }
+
+    /** Darken the base map while the UI is dark (forced or following the system). On unless switched off. */
+    fun darkMap(ctx: Context): Boolean =
+        prefs(ctx).getBoolean(KEY_DARK_MAP, true)
+
+    fun setDarkMap(ctx: Context, on: Boolean) =
+        prefs(ctx).edit { putBoolean(KEY_DARK_MAP, on) }
 
     fun ownTrackEnabled(ctx: Context): Boolean =
         prefs(ctx).getBoolean(KEY_OWN_TRACK, false)

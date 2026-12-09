@@ -18,6 +18,7 @@ object SettingsBus {
     fun interface OnSpatLightChanged { fun call(enabled: Boolean) }
     fun interface OnKeepScreenOnChanged { fun call() }
     fun interface OnDarkModeChanged { fun call(on: Boolean) }
+    fun interface OnDarkMapChanged { fun call() }
     fun interface OnOwnTrackChanged { fun call(on: Boolean) }
     fun interface OnResetAll { fun call() }
     fun interface OnHudChanged { fun call() }
@@ -32,6 +33,7 @@ object SettingsBus {
     var onSpatLightChanged: OnSpatLightChanged? = null
     var onKeepScreenOnChanged: OnKeepScreenOnChanged? = null
     var onDarkModeChanged: OnDarkModeChanged? = null
+    var onDarkMapChanged: OnDarkMapChanged? = null
     var onOwnTrackChanged: OnOwnTrackChanged? = null
     var onResetAll: OnResetAll? = null
     var onHudChanged: OnHudChanged? = null
@@ -52,6 +54,7 @@ object SettingsBus {
     fun spatLightChanged(on: Boolean)    = onSpatLightChanged?.call(on)
     fun keepScreenOnChanged()            = onKeepScreenOnChanged?.call()
     fun darkModeChanged(on: Boolean)     = onDarkModeChanged?.call(on)
+    fun darkMapChanged()                 = onDarkMapChanged?.call()
     fun ownTrackChanged(on: Boolean)     = onOwnTrackChanged?.call(on)
     fun resetAll()                       = onResetAll?.call()
     fun hudChanged()                     = onHudChanged?.call()

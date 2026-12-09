@@ -10,4 +10,5 @@
     <color name="ok">#7EE787</color>
     <color name="warn">#F0883E</color>
     <color name="danger">#DA3633</color>
+    <color name="map_load_bg">#EDEBE6</color>
 </resources>

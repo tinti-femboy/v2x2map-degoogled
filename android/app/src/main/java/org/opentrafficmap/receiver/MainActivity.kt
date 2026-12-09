@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -32,6 +33,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style as MlStyle
 import org.maplibre.android.offline.OfflineManager
 import org.maplibre.android.offline.OfflineRegion
 import org.maplibre.android.offline.OfflineRegionError
@@ -51,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var locationManager: LocationManager
     private var mapLibreMap: MapLibreMap? = null
     private var currentStyleUrl: String? = null
+    private var styleSerial = 0          // lets a late-arriving dark style notice that a newer choice superseded it
     private var locationTracking = false
     private lateinit var markers: MarkerLayer
     private lateinit var geiger: GeigerCounter
@@ -249,6 +252,7 @@ class MainActivity : AppCompatActivity() {
         SettingsBus.liveBtController = null
         SettingsBus.onHudChanged = null
         SettingsBus.onHudDemo = null
+        SettingsBus.onDarkMapChanged = null
         mainHandler.removeCallbacksAndMessages(null)
     }
 
@@ -285,6 +289,7 @@ class MainActivity : AppCompatActivity() {
                 if (on) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             )
         }
+        SettingsBus.onDarkMapChanged = SettingsBus.OnDarkMapChanged { currentStyleUrl?.let { applyStyle(it) } }
         SettingsBus.onOwnTrackChanged = SettingsBus.OnOwnTrackChanged { on ->
             ownTrackEnabled = on
             if (!on) {
@@ -366,11 +371,36 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    /** The UI is in night mode: forced in settings or following the system. */
+    private fun isNightUi() = Prefs.forceDarkMode(this) ||
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * Shows the style at [url]. The map is drawn from the style document, which knows nothing of the app's
+     * dark mode, so in a dark UI the document is fetched and recoloured ([DarkStyle]) before it is loaded.
+     * Any failure (offline without a cached copy, an unreadable style) shows the original style instead.
+     */
     private fun applyStyle(url: String) {
         val map = mapLibreMap ?: return
         currentStyleUrl = url
+        val serial = ++styleSerial
+        if (!Prefs.darkMap(this) || !isNightUi() || DarkStyle.looksDark(null, url)) {
+            showStyle(map, MlStyle.Builder().fromUri(url))
+            return
+        }
+        val app = applicationContext
+        Thread {
+            val dark = try { MapStyles.darkJson(app, url) } catch (_: Exception) { null }
+            runOnUiThread {
+                if (isDestroyed || serial != styleSerial) return@runOnUiThread
+                showStyle(map, MlStyle.Builder().let { if (dark != null) it.fromJson(dark) else it.fromUri(url) })
+            }
+        }.start()
+    }
+
+    private fun showStyle(map: MapLibreMap, builder: MlStyle.Builder) {
         markers.detach()
-        map.setStyle(url) { style ->
+        map.setStyle(builder) { style ->
             markers.attach(style)
             if (hasLocationPermission()) enableLocationPuck(style)
         }
@@ -407,7 +437,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     @Suppress("MissingPermission")
-    private fun enableLocationPuck(style: org.maplibre.android.maps.Style) {
+    private fun enableLocationPuck(style: MlStyle) {
         val lc = mapLibreMap?.locationComponent ?: return
         try {
             // We feed fixes ourselves from LocationManager (no Play Services engine).

@@ -42,6 +42,13 @@ class SettingsActivity : AppCompatActivity() {
             recreate()
         }
 
+        // --- Dark base map ----------------------------------------------------
+        binding.swDarkMap.isChecked = Prefs.darkMap(this)
+        binding.swDarkMap.setOnCheckedChangeListener { _, c ->
+            Prefs.setDarkMap(this, c)
+            SettingsBus.darkMapChanged()
+        }
+
         // --- Reset ----------------------------------------------------------
         binding.btnReset.setOnClickListener {
             SettingsBus.resetAll()

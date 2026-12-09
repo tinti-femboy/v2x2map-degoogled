@@ -69,6 +69,7 @@
         android:id="@+id/map"
         android:layout_width="0dp"
         android:layout_height="0dp"
+        app:maplibre_foregroundLoadColor="@color/map_load_bg"
         app:layout_constraintTop_toBottomOf="@id/controls"
         app:layout_constraintBottom_toTopOf="@id/logHeader"
         app:layout_constraintStart_toStartOf="parent"

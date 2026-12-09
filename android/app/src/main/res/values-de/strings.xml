@@ -96,6 +96,7 @@
     <string name="display_section">Anzeige</string>
     <string name="keep_screen_on_label">Display eingeschaltet lassen</string>
     <string name="dark_mode_label">Dunkelmodus erzwingen</string>
+    <string name="dark_map_label">Karte im Dunkelmodus abdunkeln</string>
     <string name="reset">Karte &amp; Log leeren</string>
     <string name="toggle_log">Frame-Log ein-/ausblenden</string>
     <string name="log_stats">%1$d Pkts · %2$d/min</string>

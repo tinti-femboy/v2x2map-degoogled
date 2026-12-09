@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown by the map view until its first frame, so a dark UI does not flash a light rectangle. -->
+    <color name="map_load_bg">#1A1813</color>
+</resources>
