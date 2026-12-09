@@ -47,3 +47,8 @@ blelog.txt
 *.pem
 
 website/
+
+# HUD preview tool (JVM) build output
+tools/hud-preview/build/
+tools/hud-preview/.gradle/
+tools/hud-preview/.kotlin/

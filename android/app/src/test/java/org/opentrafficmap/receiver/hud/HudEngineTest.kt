@@ -146,6 +146,10 @@ class HudEngineTest {
         val stop = engineWithRiderAt(100.0, 5.0, 24, rx + 2000).snapshot(rx + 2000).approach!!.advice
         assertEquals(AdviceKind.STOP, stop.kind)
         assertNotNull(stop.waitS)
+        // the open window closes before we can get there, so the target is the *next* green (≈ 64 s away),
+        // and we would stand there for about 64 + 1 − 93/2.2 ≈ 23 s
+        assertTrue("next green should be the following cycle, was ${stop.nextOpenS}", stop.nextOpenS!! in 58.0..70.0)
+        assertTrue("wait ${stop.waitS}", stop.waitS!! in 15.0..32.0)
         // closer in, 45 m at 5 m/s = 9 s ≤ 10 − 2.5 → still feasible with speed-up from 3.5 m/s
         val su = engineWithRiderAt(52.0, 3.0, 24, rx + 2000).snapshot(rx + 2000).approach!!.advice
         assertEquals(AdviceKind.SPEED_UP, su.kind)

@@ -39,7 +39,10 @@ class Advice(
     val marginS: Double?,
     /** Expected standing time at the line when the advice is STOP / WAIT. */
     val waitS: Double?,
-    /** Seconds until the next passable window opens (0 = open now). */
+    /**
+     * Seconds until the next passable window opens (0 = open now). For [AdviceKind.STOP] this is the first
+     * window the rider can still reach at full speed, not one that closes before they get there.
+     */
     val nextOpenS: Double?,
     val windows: List<Window>,
     /** The window the advice aims for ends with a known time. */
@@ -118,9 +121,22 @@ object Glosa {
             return Advice(kind, chosen.lo, chosen.hi, eta, arrival, margin, null, nextOpen, windows, !chosen.w.endless)
         }
 
-        // Nothing reachable: we will have to stand. How long, if we roll in as slowly as is sensible?
-        val wait = nextOpen?.let { max(0.0, it + mS - distM / vMin) }
-        return Advice(AdviceKind.STOP, 0.0, 0.0, eta, arrival, margin, wait, nextOpen, windows, windows.isNotEmpty())
+        // Nothing reachable: we will have to stand. Aim at the first window that is not already lost even at
+        // full speed (the window open right now may be closing before we can get there), and ask how long
+        // we would stand if we roll in as slowly as is sensible.
+        val fastest = distM / vMax
+        val catchable = windows.firstOrNull { it.closesS - mE > fastest }
+        var openAt = catchable?.let { max(it.opensS, 0.0) }
+        var opensForWait = catchable?.opensS
+        if (catchable == null) {
+            // The programme announced no further green. When it ends in a red phase, green is the natural
+            // successor: good enough for "you will stand about so long", never for a speed band.
+            val last = fc.phases.lastOrNull()
+            val redEnd = if (last != null && last.color.isRedFamily) (last.endMaxS ?: last.endS) else null
+            if (redEnd != null && redEnd > 0.0) { openAt = redEnd; opensForWait = redEnd }
+        }
+        val wait = opensForWait?.let { max(0.0, it + mS - distM / vMin) }
+        return Advice(AdviceKind.STOP, 0.0, 0.0, eta, arrival, margin, wait, openAt, windows, catchable != null)
     }
 
     /** Seconds inside (+) / outside (−) the nearest window edge at time [t]. */
