@@ -22,6 +22,11 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.constraintlayout.widget.ConstraintSet
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updateLayoutParams
+import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.LinearLayoutManager
 import org.opentrafficmap.receiver.databinding.ActivityMainBinding
 import org.opentrafficmap.receiver.hud.android.HudHost
@@ -69,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var followEnabled: Boolean = false
     @Volatile private var spatLightEnabled: Boolean = true
     private var logExpanded = true
+    private var bottomInset = 0          // height of the navigation bar, which the log panel runs behind
 
     // Button default tints (restored on IDLE)
     private var defaultBtnTintUsb: ColorStateList? = null
@@ -149,6 +155,7 @@ class MainActivity : AppCompatActivity() {
 
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        setupEdgeToEdge()
         recorder = FrameRecorder(this)
         locationManager = getSystemService(LOCATION_SERVICE) as LocationManager
         followEnabled   = Prefs.followEnabled(this)
@@ -343,12 +350,38 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------ Log panel collapse
 
-    private fun toggleLogPanel() {
-        logExpanded = !logExpanded
+    /**
+     * Draws behind the system bars: the toolbar colour continues up under the status bar and the log panel runs down
+     * behind the navigation bar. The window insets keep controls and text clear of both.
+     */
+    private fun setupEdgeToEdge() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { root, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            binding.statusSpace.updateLayoutParams { height = bars.top }
+            root.updatePadding(left = bars.left, right = bars.right)
+            binding.log.updatePadding(bottom = bars.bottom)
+            bottomInset = bars.bottom
+            if (!logExpanded) applyLogSplit()
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.root)
+    }
+
+    /** Where the map ends and the log header starts. Collapsed, the header sits just above the navigation bar. */
+    private fun applyLogSplit() {
+        val h = binding.root.height.toFloat()
+        val header = binding.logHeader.height.takeIf { it > 0 } ?: (36 * resources.displayMetrics.density).toInt()
+        val collapsed = if (h > 0f) (1f - (header + bottomInset) / h).coerceIn(0.5f, 0.99f) else 0.96f
         val cs = ConstraintSet()
         cs.clone(binding.root)
-        cs.setGuidelinePercent(R.id.logSplit, if (logExpanded) 0.70f else 0.96f)
+        cs.setGuidelinePercent(R.id.logSplit, if (logExpanded) 0.70f else collapsed)
         cs.applyTo(binding.root)
+    }
+
+    private fun toggleLogPanel() {
+        logExpanded = !logExpanded
+        applyLogSplit()
         binding.log.visibility = if (logExpanded) View.VISIBLE else View.GONE
         if (!logExpanded) binding.emptyLog.visibility = View.GONE
         else if (adapter.itemCount == 0) binding.emptyLog.visibility = View.VISIBLE
