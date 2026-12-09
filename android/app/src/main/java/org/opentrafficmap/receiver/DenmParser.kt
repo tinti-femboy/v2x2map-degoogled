@@ -24,23 +24,39 @@ object DenmParser {
         } ?: "/$subCauseCode"
     }
 
+    /** A decoded DENM: what happened, where, how far it matters and how long it is valid. */
+    data class Event(
+        val cause: Cause?,
+        val lat: Double?,
+        val lon: Double?,
+        /** `relevanceDistance` in metres (upper bound of the ETSI class), if present. */
+        val relevanceM: Int?,
+        val validitySeconds: Int,
+        /** `termination` present: the originator cancelled / negated the event. */
+        val terminated: Boolean,
+    )
+
     /**
      * @param p      full 802.11 frame payload
      * @param btpOff byte offset of the 4-byte BTP-B header within [p]
      */
-    fun extractCause(p: ByteArray, btpOff: Int): Cause? {
+    fun extractCause(p: ByteArray, btpOff: Int): Cause? = extractEvent(p, btpOff)?.cause
+
+    fun extractEvent(p: ByteArray, btpOff: Int): Event? {
         val itsStart = btpOff + 4
         if (itsStart + 6 > p.size) return null
         if ((p[itsStart].toInt() and 0xFF) != 2) return null   // protocolVersion
         if ((p[itsStart + 1].toInt() and 0xFF) != 1) return null // messageID = DENM
         return try {
-            parseDenmCause(Bits(p, itsStart + 6))
+            parseDenm(Bits(p, itsStart + 6))
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun parseDenmCause(b: Bits): Cause? {
+    private val RELEVANCE_M = intArrayOf(50, 100, 200, 500, 1000, 5000, 10000, 20000)
+
+    private fun parseDenm(b: Bits): Event? {
         // DecentralizedEnvironmentalNotificationMessage preamble (4 bits)
         b.bit()                       // extension flag
         val sitPresent = b.bit()
@@ -61,24 +77,29 @@ object DenmParser {
         b.bits(84)
 
         // termination OPTIONAL: ENUMERATED{isCancellation, isNegation} = 1 bit
-        if (termPres == 1) b.bit()
+        val terminated = if (termPres == 1) { b.bit(); true } else false
 
         // eventPosition = ReferencePosition:
-        //   latitude  INT(-900000000..900000000) = 31 bits
-        //   longitude INT(-1800000000..1800000000) = 32 bits
+        //   latitude  INT(-900000000..900000001) = 31 bits (offset-binary)
+        //   longitude INT(-1800000000..1800000001) = 32 bits (offset-binary)
         //   PosConfidenceEllipse: 3 × SemiAxisLength/HeadingValue(12b each) = 36 bits
         //   AltitudeValue INT(-100000..800001) = 20 bits
         //   AltitudeConfidence ENUMERATED(16 values) = 4 bits
-        b.bits(123)
+        val latRaw = b.bitsLong(31) - 900000000L
+        val lonRaw = b.bitsLong(32) - 1800000000L
+        b.bits(36 + 20 + 4)
+        val lat = if (latRaw in -900000000L..900000000L) latRaw / 1e7 else null
+        val lon = if (lonRaw in -1800000000L..1800000000L) lonRaw / 1e7 else null
 
         // relevanceDistance OPTIONAL: ENUM(8 non-ext values) = 3 bits
-        if (relDistPres == 1) b.bits(3)
+        var relevance: Int? = null
+        if (relDistPres == 1) relevance = RELEVANCE_M[b.bits(3).coerceIn(0, 7)]
 
         // relevanceTrafficDirection OPTIONAL: ENUM(4 non-ext values) = 2 bits
         if (relDirPres == 1) b.bits(2)
 
         // validityDuration DEFAULT(600): INT(0..86400) = 17 bits
-        if (valDurPres == 1) b.bits(17)
+        val validity = if (valDurPres == 1) b.bits(17) else 600
 
         // transmissionInterval OPTIONAL: INT(1..10000) = 14 bits
         if (transIntPres == 1) b.bits(14)
@@ -86,20 +107,24 @@ object DenmParser {
         // stationType: INT(0..255) = 8 bits
         b.bits(8)
 
-        if (sitPresent == 0) return null
+        var cause: Cause? = null
+        if (sitPresent == 1) {
+            try {
+                // SituationContainer preamble (extensible v1.3.x): ext_bit + 3 optional flags
+                b.bit()                        // extension bit
+                val infoQPres  = b.bit()
+                b.bit()                        // linkedCause present
+                b.bit()                        // eventHistory present
 
-        // SituationContainer preamble (extensible v1.3.x): ext_bit + 3 optional flags
-        b.bit()                        // extension bit
-        val infoQPres  = b.bit()
-        b.bit()                        // linkedCause present
-        b.bit()                        // eventHistory present
+                // informationQuality OPTIONAL: INT(0..7) = 3 bits
+                if (infoQPres == 1) b.bits(3)
 
-        // informationQuality OPTIONAL: INT(0..7) = 3 bits
-        if (infoQPres == 1) b.bits(3)
-
-        val causeCode    = b.bits(8)
-        val subCauseCode = b.bits(8)
-        return Cause(causeCode, subCauseCode)
+                cause = Cause(b.bits(8), b.bits(8))
+            } catch (_: Exception) {
+                cause = null
+            }
+        }
+        return Event(cause, lat, lon, relevance, validity.coerceIn(1, 86400), terminated)
     }
 
     private class Bits(val b: ByteArray, startByte: Int) {
@@ -111,6 +136,8 @@ object DenmParser {
         }
 
         fun bits(n: Int): Int = (0 until n).fold(0) { acc, _ -> (acc shl 1) or bit() }
+
+        fun bitsLong(n: Int): Long = (0 until n).fold(0L) { acc, _ -> (acc shl 1) or bit().toLong() }
     }
 
     // ── cause-code tables (ETSI EN 302 637-3 CauseCodeType) ─────────────────

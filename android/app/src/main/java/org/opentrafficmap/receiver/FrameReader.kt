@@ -70,9 +70,11 @@ class FrameReader {
                 speedMps    = d.speedMps,
                 spatPhase   = d.spatPhase,
                 denmCause   = d.denmCause,
+                denmEvent   = d.denmEvent,
                 secured     = d.secured,
                 spat        = d.spat,
                 mapMsg      = d.map,
+                mapPdu      = d.mapPdu,
             )
         }
     }

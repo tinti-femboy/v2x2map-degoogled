@@ -165,8 +165,10 @@ object ItsG5Decoder {
             val spatPhase = if (msgType == MsgType.SPATEM)
                 spatMsg?.let { SpatTemParser.phaseOf(it) } ?: SpatTemParser.extractPhase(p, btpOff)
             else null
-            val denmCause  = if (msgType == MsgType.DENM)
-                DenmParser.extractCause(p, btpOff) else null
+            val denmEvent  = if (msgType == MsgType.DENM)
+                DenmParser.extractEvent(p, btpOff) else null
+            val denmCause  = denmEvent?.cause
+            val mapPdu     = if (mapMsg != null && btpOff + 4 < p.size) p.copyOfRange(btpOff + 4, p.size) else null
 
             return Decoded(
                 etherType   = et,
@@ -179,6 +181,7 @@ object ItsG5Decoder {
                 btpDstPort  = dstPort,
                 spatPhase   = spatPhase,
                 denmCause   = denmCause,
+                denmEvent   = denmEvent,
                 secured     = secured,
                 spat        = spatMsg,
                 map         = mapMsg,
@@ -249,6 +252,8 @@ object ItsG5Decoder {
         val secured:     Boolean? = null,  // GN Basic Header NH == 2 → IEEE 1609.2
         val spat:        SpatMessage? = null,   // full SPATEM decode (all signal groups + timing)
         val map:         MapMessage? = null,    // full MAPEM decode (lane geometry + connections)
+        val denmEvent:   DenmParser.Event? = null,
+        val mapPdu:      ByteArray? = null,
     )
 
     /** ITS message type. Colors are M3-friendly tones the Marker drawables tint to. */
