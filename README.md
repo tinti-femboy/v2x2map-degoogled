@@ -19,6 +19,8 @@ Hardware: an ESP32-C5 dev board (about $20) connected to an Android phone.
 
 V2X2MAP is a fork of [**opentrafficmap/its-g5-receiver-firmware**](https://codeberg.org/opentrafficmap/its-g5-receiver-firmware) (Codeberg), adapted for the Waveshare ESP32-C5-WIFI6-KIT devboard, extended with BLE streaming, the Android app, and the Windows installer.
 
+Built on open source: [MapLibre Native](https://maplibre.org/) (BSD 2-Clause) for the map, map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors (ODbL) served as Protomaps-schema vector tiles, [usb-serial-for-android](https://github.com/mik3y/usb-serial-for-android) (MIT), Eclipse Paho MQTT (EPL 2.0), Android Material Components and FlexboxLayout (Apache 2.0). The full list is on the app's licences screen.
+
 ---
 
 ## Messages
@@ -42,11 +44,7 @@ The board supports 5.9 GHz IEEE 802.11p; the firmware drives it as a sniffer and
 
 <img src="docs/hardware.jpg" alt="Waveshare ESP32-C5-WIFI6-KIT dev board" width="340"/>
 
-- **Amazon with external Antenna:** [Waveshare ESP32-C5-WROOM-1 dev board](https://amzn.to/4uDpwNa) *
-- **Amazon without external Antenna:** [Waveshare ESP32-C5-WROOM-1 dev board](https://amzn.to/43qIJ9h) *
-- **AliExpress:** [Waveshare Official Store](https://s.click.aliexpress.com/e/_c3lTQYn5) *
-
-
+The board is sold as the **Waveshare ESP32-C5-WIFI6-KIT** (the module is an ESP32-C5-WROOM-1), with a PCB antenna or an external antenna connector. Search for that name at Waveshare or any electronics retailer.
 
 ---
 
@@ -61,7 +59,7 @@ The board supports 5.9 GHz IEEE 802.11p; the firmware drives it as a sniffer and
 | **Compass mode** | Bearing-up FAB rotates the map to keep your heading at the top |
 | **Own GPS track** | Optional blue polyline traces your route |
 | **Auto-follow** | Map pans with you; zoom stays as set |
-| **Cycling HUD** | Full-screen handlebar display: speed, next traffic light with countdown, speed advice, intersection drawing, ride analytics, V2X radar — see [Cycling HUD](#cycling-hud) |
+| **Cycling HUD** | Full-screen handlebar display: speed, next traffic light with countdown, speed advice, intersection drawing, ride analytics, V2X radar over a faint map; GPS gaps filled by the motion sensors, smooth enough for a fast car as well — see [Cycling HUD](#cycling-hud) |
 | **Geiger-counter mode** | Audio + haptic tick on every frame, distinct beep + buzz on DENM hazard |
 | **BLE + USB auto-reconnect** | Exponential-backoff reconnect on cable pull or BT drop — no user interaction |
 | **Offline maps** | MapLibre offline regions + tile cache up to 600 MB |
@@ -186,7 +184,9 @@ cd V2X2MAP\android
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Or open `V2X2MAP/android/` in Android Studio. Min SDK 24 (Android 7.0).
+On Linux or macOS use `./gradlew assembleDebug`; `./gradlew assembleRelease` builds the release APK (signed with the debug key unless you configure your own keystore). Or open `V2X2MAP/android/` in Android Studio. Min SDK 24 (Android 7.0), target SDK 34.
+
+The app has no Google runtime dependencies: no Play Services, no Firebase, no Google Maps, and location comes from Android's own `LocationManager`. The *build* still downloads the Android Gradle plugin and AndroidX from Google's Maven repository, plus Maven Central and JitPack (for usb-serial-for-android), so those hosts must be reachable.
 
 </details>
 
@@ -243,5 +243,3 @@ V2X2MAP is open-source and free. Tips:
 Receiving and forwarding ITS-G5 radio data may be subject to national telecommunications law and data-protection law. The Android app shows a disclaimer on first launch. Use at your own risk.
 
 Code is published under the **MIT License** — see [`LICENSE`](LICENSE).
-
-\* affiliate link (ad)
