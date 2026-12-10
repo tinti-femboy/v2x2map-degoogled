@@ -90,6 +90,11 @@ class HudSettingsActivity : AppCompatActivity() {
         switch(tr("Rotate view with heading", "Ansicht mit Fahrtrichtung drehen"), tr("Off: north is up.", "Aus: Norden oben."), { cfg().sceneHeadingUp }) { v -> change { it.copy(sceneHeadingUp = v) } }
         switch(tr("Signal timeline", "Signal-Zeitleiste"), tr("Programme of the next light with your arrival marked.", "Programm der nächsten Ampel mit deiner Ankunft."), { cfg().showTimeline }) { v -> change { it.copy(showTimeline = v) } }
         switch(tr("Show other road users (CAM)", "Andere Verkehrsteilnehmer zeigen (CAM)"), null, { cfg().showCams }) { v -> change { it.copy(showCams = v) } }
+        switch(tr("Map behind the radar", "Karte hinter dem Radar"),
+            tr("A faint map, turned to the heading the app believes, shows through the radar on the V2X page: if the streets on it do not line up with what you see ahead, the heading is wrong.",
+                "Eine blasse Karte, gedreht auf den Kurs, den die App annimmt, scheint auf der V2X-Seite durch das Radar: Passen die Straßen nicht zu dem, was du vor dir siehst, stimmt der Kurs nicht."),
+            { cfg().radarMap }) { v -> change { it.copy(radarMap = v) } }
+        slider(tr("Map visibility", "Sichtbarkeit der Karte"), 10f, 70f, 5f, { (cfg().radarMapAlpha * 100).toFloat() }, { "${it.toInt()} %" }) { v -> change { it.copy(radarMapAlpha = v / 100.0) } }
 
         // ---------------------------------------------------------- gps & sensors
         header(tr("GPS & sensors", "GPS & Sensoren"))

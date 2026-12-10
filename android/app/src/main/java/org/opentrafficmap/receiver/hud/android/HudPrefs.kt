@@ -27,6 +27,8 @@ object HudPrefs {
             showScene = s.getBoolean("hud_show_scene", d.showScene),
             showTimeline = s.getBoolean("hud_show_timeline", d.showTimeline),
             showCams = s.getBoolean("hud_show_cams", d.showCams),
+            radarMap = s.getBoolean("hud_radar_map", d.radarMap),
+            radarMapAlpha = s.getFloat("hud_radar_map_alpha", d.radarMapAlpha.toFloat()).toDouble().coerceIn(0.1, 0.7),
             historyMin = s.getInt("hud_history_min", d.historyMin).coerceIn(1, 30),
             sensorFusion = s.getBoolean("hud_sensor_fusion", d.sensorFusion),
             lookaheadM = s.getFloat("hud_lookahead_m", d.lookaheadM.toFloat()).toDouble().coerceIn(100.0, 600.0),
@@ -58,6 +60,8 @@ object HudPrefs {
             .putBoolean("hud_show_scene", c.showScene)
             .putBoolean("hud_show_timeline", c.showTimeline)
             .putBoolean("hud_show_cams", c.showCams)
+            .putBoolean("hud_radar_map", c.radarMap)
+            .putFloat("hud_radar_map_alpha", c.radarMapAlpha.toFloat())
             .putInt("hud_history_min", c.historyMin)
             .putBoolean("hud_sensor_fusion", c.sensorFusion)
             .putFloat("hud_lookahead_m", c.lookaheadM.toFloat())

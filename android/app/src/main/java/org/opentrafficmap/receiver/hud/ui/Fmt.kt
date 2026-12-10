@@ -38,6 +38,13 @@ object Fmt {
         return if (v < 100) "$v" else f("%d:%02d", v / 60, v % 60)
     }
 
+    /** 0..360° as "237° SW" (eight points; German uses O for east). */
+    fun compass(deg: Double, german: Boolean): String {
+        val d = ((deg % 360.0) + 360.0) % 360.0
+        val names = if (german) arrayOf("N", "NO", "O", "SO", "S", "SW", "W", "NW") else arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+        return f("%d° %s", Math.round(d).toInt() % 360, names[((d + 22.5) / 45.0).toInt() % 8])
+    }
+
     fun signed(v: Double, decimals: Int = 1): String = f("%+.${decimals}f", v)
 
     fun clock(totalS: Double): String {

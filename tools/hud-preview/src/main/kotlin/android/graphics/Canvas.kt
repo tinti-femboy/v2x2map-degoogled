@@ -38,6 +38,15 @@ class Canvas(val image: BufferedImage) {
     fun clipRect(l: Float, t: Float, r: Float, b: Float): Boolean { g.clip(Rectangle2D.Float(l, t, r - l, b - t)); return true }
     fun clipRect(r: RectF): Boolean = clipRect(r.left, r.top, r.right, r.bottom)
     fun clipPath(p: Path): Boolean { g.clip(p.p2d); return true }
+    fun clipPath(p: Path, op: Region.Op): Boolean {
+        if (op == Region.Op.DIFFERENCE) {
+            val cur = g.clip ?: java.awt.Rectangle(-100000, -100000, 200000, 200000)
+            val a = java.awt.geom.Area(cur)
+            a.subtract(java.awt.geom.Area(p.p2d))
+            g.clip = a
+        } else g.clip(p.p2d)
+        return true
+    }
 
     fun drawColor(c: Int) {
         val old = g.composite

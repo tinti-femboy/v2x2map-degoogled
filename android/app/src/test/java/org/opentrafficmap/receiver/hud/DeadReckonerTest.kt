@@ -169,26 +169,49 @@ class DeadReckonerTest {
         assertTrue("position ${r.posErr} vs ${r.cvPosErr}", r.posErr < r.cvPosErr * 0.6)
     }
 
-    @Test fun wrongMountingFallsBackToGps() {
-        // the sensor sees the acceleration rotated by 90° (e.g. a broken orientation estimate): trust must collapse
-        // and the HUD, which only uses the estimate while `fused`, is back on plain GPS
+    @Test fun aConstantlyRotatedSensorFrameIsLearned() {
+        // the sensor frame is rotated by 90° (a rotation-vector sensor pointing the wrong way): the yaw alignment
+        // against GPS learns the rotation, so the sensors stay usable instead of being switched off
         val wrong: (Random, DoubleArray) -> DoubleArray = { r, a -> doubleArrayOf(a[1] + r.nextGaussian() * 0.3, -a[0] + r.nextGaussian() * 0.3) }
         val r = simulate(stopAndGo(), seconds = 60.0, warmupS = 20.0, imu = wrong)
-        println("wrong mounting: trust %.2f, fused %.0f%% of ticks; where fused: speed RMS %.3f vs hold %.3f"
-            .format(r.dr.trust, r.fusedShare * 100, r.fusedTickErr, r.fusedTickHoldErr))
-        assertTrue("trust ${r.dr.trust}", r.dr.trust < 0.2)
-        assertTrue("sensors mostly off: ${r.fusedShare}", r.fusedShare < 0.35)
-        assertTrue("and when on, not worse than GPS alone: ${r.fusedTickErr} vs ${r.fusedTickHoldErr}", r.fusedTickErr <= r.fusedTickHoldErr * 1.3)
+        println("rotated 90°: correction %.0f°, trust %.2f, fused %.0f%%, speed RMS %.3f vs hold %.3f"
+            .format(r.dr.yawCorrectionDeg, r.dr.trust, r.fusedShare * 100, r.speedErr, r.holdSpeedErr))
+        assertEquals(90.0, abs(r.dr.yawCorrectionDeg), 12.0)
+        assertTrue("fused ${r.fusedShare}", r.fusedShare > 0.9)
+        assertTrue("${r.speedErr} vs ${r.holdSpeedErr}", r.speedErr < r.holdSpeedErr * 0.5)
     }
 
-    @Test fun invertedSignFallsBackToGps() {
+    @Test fun anInvertedSensorIsLearnedToo() {
         val inv: (Random, DoubleArray) -> DoubleArray = { r, a -> doubleArrayOf(-a[0] + r.nextGaussian() * 0.3, -a[1] + r.nextGaussian() * 0.3) }
-        val r = simulate(stopAndGo(), seconds = 60.0, warmupS = 20.0, imu = inv)
-        println("inverted: trust %.2f, fused %.0f%% of ticks; where fused: speed RMS %.3f vs hold %.3f"
+        val r = simulate(stopAndGo(), seconds = 60.0, warmupS = 25.0, imu = inv)
+        println("inverted: correction %.0f°, trust %.2f, speed RMS %.3f vs hold %.3f".format(r.dr.yawCorrectionDeg, r.dr.trust, r.speedErr, r.holdSpeedErr))
+        assertEquals(180.0, abs(r.dr.yawCorrectionDeg), 12.0)
+        assertTrue("${r.speedErr} vs ${r.holdSpeedErr}", r.speedErr < r.holdSpeedErr * 0.5)
+    }
+
+    @Test fun aSwingingPhoneSwitchesTheSensorsOff() {
+        // the phone swings in a bag: its frame is rotated by a different random angle every second, so nothing
+        // can be learned and the sensors must not be trusted
+        var phase = 0.0; var angle = 0.0
+        val swing: (Random, DoubleArray) -> DoubleArray = { r, a ->
+            phase += 0.02
+            if (phase >= 1.0) { phase = 0.0; angle = r.nextDouble() * 2 * Math.PI }
+            val c = cos(angle); val s = sin(angle)
+            doubleArrayOf(a[0] * c - a[1] * s + r.nextGaussian() * 0.3, a[0] * s + a[1] * c + r.nextGaussian() * 0.3)
+        }
+        val r = simulate(stopAndGo(), seconds = 80.0, warmupS = 25.0, imu = swing)
+        println("swinging: trust %.2f, fused %.0f%% of ticks; where fused: speed RMS %.3f vs hold %.3f"
             .format(r.dr.trust, r.fusedShare * 100, r.fusedTickErr, r.fusedTickHoldErr))
-        assertTrue("trust ${r.dr.trust}", r.dr.trust < 0.2)
-        assertTrue("sensors mostly off: ${r.fusedShare}", r.fusedShare < 0.35)
-        assertTrue("and when on, not much worse than GPS alone: ${r.fusedTickErr} vs ${r.fusedTickHoldErr}", r.fusedTickErr <= r.fusedTickHoldErr * 1.5)
+        assertTrue("sensors mostly off: ${r.fusedShare}", r.fusedShare < 0.4)
+        assertTrue("and when on, not much worse than GPS alone: ${r.fusedTickErr} vs ${r.fusedTickHoldErr}", r.fusedTickErr <= r.fusedTickHoldErr * 1.6)
+    }
+
+    @Test fun uncorrelatedNoiseSwitchesTheSensorsOff() {
+        val junk: (Random, DoubleArray) -> DoubleArray = { r, _ -> doubleArrayOf(r.nextGaussian() * 2.0, r.nextGaussian() * 2.0) }
+        val r = simulate(stopAndGo(), seconds = 60.0, warmupS = 25.0, imu = junk)
+        println("noise only: trust %.2f, fused %.0f%%".format(r.dr.trust, r.fusedShare * 100))
+        assertTrue("sensors mostly off: ${r.fusedShare}", r.fusedShare < 0.4)
+        assertTrue("trust ${r.dr.trust}", r.dr.trust < 0.4)
     }
 
     @Test fun noisySensorOnASteadyRideDoesNotInventAcceleration() {
@@ -258,5 +281,103 @@ class DeadReckonerTest {
         dr.onFix(500, lat0 + 0.01, lon0, 5.0, 0.0)                           // 1.1 km away: a real jump
         val m = dr.estimate(500)!!
         assertEquals(lat0 + 0.01, m.lat, 1e-7)
+    }
+
+    // ------------------------------------------------------------------------------------------ cars
+
+    /**
+     * A performance EV seen by a passenger: launches at ~8 m/s² to 27 m/s, cruises, brakes hard, and takes a bend.
+     * Returns the profile as a Truth: accel(t) in m/s², yaw rate in rad/s.
+     */
+    private fun teslaRun() = Truth(0.0, { t ->
+        when {
+            t < 3.0 -> 0.0                       // waiting at the light
+            t < 6.5 -> 8.0                       // launch: 28 m/s after 3.5 s
+            t < 12.0 -> 0.0                      // cruise
+            t < 14.0 -> -6.0                     // hard braking
+            t < 20.0 -> 0.0
+            t < 23.0 -> 4.0
+            else -> 0.0
+        }
+    }, { t -> if (t in 16.0..19.0) -0.25 else 0.0 }, course0 = 30.0)
+
+    /** Largest difference between consecutive 100 ms ticks of the estimate vs. the truth: how "steppy" the readout is. */
+    private fun maxTickStep(truth: Truth, imu: (Random, DoubleArray) -> DoubleArray, enabled: Boolean = true, seconds: Double = 26.0): Pair<Double, Double> {
+        val rnd = Random(11)
+        val dr = DeadReckoner().also { it.enabled = enabled }
+        var worstStep = 0.0; var worstErr = 0.0
+        var prev: Double? = null
+        var t = 0L
+        var lastFixSpeed = 0.0
+        val pending = ArrayList<LongArray>()
+        while (t <= (seconds * 1000).toLong()) {
+            if (t % 1000L == 0L) pending.add(longArrayOf(t, t + 250))
+            val it = pending.iterator()
+            while (it.hasNext()) {
+                val f = it.next()
+                if (f[1] <= t) {
+                    val ts = f[0] / 1000.0
+                    lastFixSpeed = max(0.0, truth.speed(ts) + rnd.nextGaussian() * 0.05)
+                    dr.onFix(f[0], lat0 + truth.north(ts) / mLat, lon0 + truth.east(ts) / mLon, lastFixSpeed, ((truth.course(ts) % 360) + 360) % 360)
+                    it.remove()
+                }
+            }
+            if (t % 20L == 0L) { val w = imu(rnd, truth.worldAccel(t / 1000.0)); dr.onSample(t, w[0], w[1], -truth.yawRate(t / 1000.0) * -1.0 + rnd.nextGaussian() * 0.005) }
+            if (t % 100L == 0L && t >= 6000L) {
+                val m = dr.estimate(t)
+                if (m != null) {
+                    // what the HUD shows: the fused estimate, or the last Doppler speed when the sensors are off
+                    val shown = if (m.fused) m.speedMps else lastFixSpeed
+                    prev?.let { p -> worstStep = max(worstStep, abs((shown - p) - (truth.speed(t / 1000.0) - truth.speed((t - 100) / 1000.0)))) }
+                    worstErr = max(worstErr, abs(shown - truth.speed(t / 1000.0)))
+                    prev = shown
+                }
+            }
+            t += 10
+        }
+        return Pair(worstStep, worstErr)
+    }
+
+    @Test fun hardAccelerationCountsUpSmoothly() {
+        // the complaint: in a fast car the readout fell back to one jump per second
+        val (step, err) = maxTickStep(teslaRun(), sensor(0.1, 0.3))
+        val (hStep, hErr) = maxTickStep(teslaRun(), sensor(0.1, 0.3), enabled = false)
+        println("tesla launch: worst 100 ms step error %.2f m/s (GPS only %.2f), worst speed error %.2f m/s (GPS only %.2f)".format(step, hStep, err, hErr))
+        assertTrue("steps $step vs hold $hStep", step < 0.35 && step < hStep * 0.2)
+        assertTrue("error $err vs hold $hErr", err < 1.0 && err < hErr * 0.35)
+    }
+
+    @Test fun carWithAMagneticallyDisturbedFrameStillCountsUpSmoothly() {
+        // inside a car the rotation-vector yaw can be tens of degrees off; the alignment against GPS must recover it
+        for (deg in intArrayOf(25, 40, 70, 120)) {
+            val a = Math.toRadians(deg.toDouble())
+            val rotated: (Random, DoubleArray) -> DoubleArray = { r, w ->
+                doubleArrayOf(w[0] * cos(a) - w[1] * sin(a) + r.nextGaussian() * 0.3, w[0] * sin(a) + w[1] * cos(a) + r.nextGaussian() * 0.3)
+            }
+            val (step, err) = maxTickStep(teslaRun(), rotated)
+            println("yaw error %3d°: worst step error %.2f m/s, worst speed error %.2f m/s".format(deg, step, err))
+            assertTrue("yaw $deg°: step $step", step < 0.6)
+            assertTrue("yaw $deg°: error $err", err < 1.6)
+        }
+    }
+
+    @Test fun carWithAWrongAccelerometerScaleIsNotDistrusted() {
+        // a hand-held phone reads 12 % low (tilt, damping): in a car that is 1 m/s² off at 8 m/s²; still fused
+        val low: (Random, DoubleArray) -> DoubleArray = { r, w -> doubleArrayOf(w[0] * 0.88 + r.nextGaussian() * 0.3, w[1] * 0.88 + r.nextGaussian() * 0.3) }
+        val r = simulate(teslaRun(), seconds = 26.0, warmupS = 6.0, imu = low)
+        println("scale 0.88: trust %.2f, fused %.0f%%, speed RMS %.3f vs hold %.3f".format(r.dr.trust, r.fusedShare * 100, r.speedErr, r.holdSpeedErr))
+        assertTrue("fused ${r.fusedShare}", r.fusedShare > 0.95)
+        assertTrue("${r.speedErr} vs ${r.holdSpeedErr}", r.speedErr < r.holdSpeedErr * 0.4)
+    }
+
+    @Test fun accelerationBeyondOldLimitsIsIntegrated() {
+        // 9 m/s² for one second: the old clamp (4 m/s², ±4 m/s) would have stopped at +4 m/s
+        val dr = DeadReckoner()
+        dr.onFix(0, lat0, lon0, 10.0, 0.0)
+        for (i in 1..50) dr.onSample(i * 20L, 0.0, 9.0, 0.0)
+        val m = dr.estimate(1000)!!
+        assertTrue("speed ${m.speedMps}", abs(m.speedMps - 19.0) < 0.1)
+        assertTrue("fused", m.fused)
+        assertTrue("extrapolation acceleration ${m.accelMps2}", m.accelMps2 > 7.0)
     }
 }

@@ -37,6 +37,10 @@ data class HudConfig(
     val showScene: Boolean = true,
     val showTimeline: Boolean = true,
     val showCams: Boolean = true,
+    /** Show a faint map behind the radar, turned to the heading the app believes (live HUD only). */
+    val radarMap: Boolean = true,
+    /** How much of the map shows through the radar disc, 0..1. */
+    val radarMapAlpha: Double = 0.30,
     val historyMin: Int = 5,
     /** Fill the second between GPS fixes with the phone's accelerometer and gyroscope. */
     val sensorFusion: Boolean = true,

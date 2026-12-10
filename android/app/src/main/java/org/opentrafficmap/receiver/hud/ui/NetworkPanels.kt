@@ -145,18 +145,49 @@ class NetworkPanels(private val k: Kit) {
 
     // ------------------------------------------------------------------------ radar
 
-    /** Heading-up radar: the rider in the middle, everything the receiver knows about around them. */
-    fun radar(c: Canvas, area: RectF, s: HudSnapshot, nowMs: Long) {
+    /** Where the radar disc sits inside its panel, and how many metres its rim stands for. */
+    class RadarDisc(val cx: Float, val cy: Float, val radius: Float, val rangeM: Double, val headingDeg: Double?)
+
+    /** Geometry of the disc in [area] (range not known yet: 0), or null when the panel is too small for one. */
+    fun radarGeometry(area: RectF): RadarDisc? {
+        val availTop = area.top + k.dp(28f)
+        val availH = area.bottom - k.dp(24f) - availTop
+        val radius = min(area.width() / 2 - k.dp(14f), availH / 2)
+        if (radius < k.dp(20f)) return null
+        return RadarDisc(area.centerX(), availTop + availH / 2, radius, 0.0, null)
+    }
+
+    /**
+     * Panel, title with the heading the app believes, and legend of the heading-up radar. With a map behind the
+     * disc this is drawn with the disc cut out of the clip, so the map shows through.
+     */
+    fun radarFrame(c: Canvas, area: RectF, s: HudSnapshot, mapBehind: Boolean) {
         val pal = k.pal
         val t = k.text
         k.panel(c, area, 14f, pal.panel, pal.stroke)
-        title(c, area, t.t(S.CH_RADAR))
-        val availTop = area.top + k.dp(28f)
-        val availH = area.bottom - k.dp(24f) - availTop
-        val cx = area.centerX()
-        val cy = availTop + availH / 2
-        val radius = min(area.width() / 2 - k.dp(14f), availH / 2)
-        if (radius < k.dp(20f)) return
+        val hdg = s.courseDeg
+        title(c, area, t.t(S.CH_RADAR), if (hdg == null) t.t(S.HEADING_UNKNOWN) else t.t(S.HEADING) + " " + Fmt.compass(hdg, t.german) + (if (s.fused) " · IMU" else ""))
+        // legend
+        val ly = area.bottom - k.dp(9f)
+        var x = area.left + k.dp(12f)
+        fun legend(label: String, col: Int, kind: Int) {
+            when (kind) { 0 -> k.ring(c, x + k.dp(3f), ly - k.dp(3.5f), k.dp(3.4f), col, 1.5f); 2 -> k.polygon(c, col, x + k.dp(3f), ly - k.dp(7f), x + k.dp(6.5f), ly, x - k.dp(0.5f), ly); else -> k.circle(c, x + k.dp(3f), ly - k.dp(3.5f), k.dp(3f), col) }
+            k.text(c, label, x + k.dp(10f), ly, 9f, pal.text2, Paint.Align.LEFT, Face.MEDIUM)
+            x += k.measure(label, 9f, Face.MEDIUM) + k.dp(24f)
+        }
+        legend("MAP", pal.good, 0); legend("CAM", pal.accent, 1); legend("DENM", pal.warn, 2)
+        if (mapBehind) k.text(c, t.t(S.MAP_CREDIT), area.right - k.dp(12f), ly, 9f, pal.text3, Paint.Align.RIGHT, Face.MEDIUM)
+    }
+
+    /**
+     * Heading-up radar: the rider in the middle, everything the receiver knows about around them. With
+     * [mapBehind] the disc is only veiled (the map is visible through it with [mapAlpha]) instead of filled.
+     * Returns the geometry and the range the rim stands for, for the host to align the map with.
+     */
+    fun radarDisc(c: Canvas, area: RectF, s: HudSnapshot, nowMs: Long, mapBehind: Boolean, mapAlpha: Float): RadarDisc? {
+        val pal = k.pal
+        val g = radarGeometry(area) ?: return null
+        val cx = g.cx; val cy = g.cy; val radius = g.radius
 
         // gather objects as (distance m, bearing relative to heading, kind, colour)
         class Obj(val dist: Double, val rel: Double, val kind: Int, val color: Int)
@@ -186,9 +217,10 @@ class NetworkPanels(private val k: Kit) {
 
         c.save()
         clip.reset(); clip.addCircle(cx, cy, radius + k.dp(2f), Path.Direction.CW); c.clipPath(clip)
-        k.circle(c, cx, cy, radius, pal.bg)
+        // filled disc, or a veil that lets the map behind it show through
+        k.circle(c, cx, cy, radius, if (mapBehind) k.alpha(pal.bg, 1f - mapAlpha) else pal.bg)
         // rings + cross hairs
-        for (i in 1..2) k.ring(c, cx, cy, radius * i / 2f, k.alpha(pal.text3, 0.35f), 1f)
+        for (i in 1..2) k.ring(c, cx, cy, radius * i / 2f, k.alpha(pal.text3, if (mapBehind) 0.5f else 0.35f), 1f)
         k.line(c, cx - radius, cy, cx + radius, cy, k.alpha(pal.text3, 0.25f), 1f, Paint.Cap.BUTT)
         k.line(c, cx, cy - radius, cx, cy + radius, k.alpha(pal.text3, 0.25f), 1f, Paint.Cap.BUTT)
         // sweep
@@ -208,22 +240,23 @@ class NetworkPanels(private val k: Kit) {
                 else -> k.circle(c, x, y, k.dp(3.6f), o.color)
             }
         }
+        // where north is, on the rim: the radar turns with the heading the app believes
+        run {
+            val a = Math.toRadians(-heading)
+            val nx = cx + (sin(a) * (radius - k.dp(9f))).toFloat(); val ny = cy - (cos(a) * (radius - k.dp(9f))).toFloat()
+            k.circle(c, nx, ny, k.dp(8f), k.alpha(pal.bg, 0.8f))
+            k.textMid(c, "N", nx, ny, 10f, pal.bad, Paint.Align.CENTER, Face.BOLD)
+        }
         c.restore()
+        // outline: hides the ragged edge of the cut-out the map shows through
+        k.ring(c, cx, cy, radius, pal.stroke, 1.5f)
         // rider
         k.arrow(c, cx, cy, k.dp(7f), 0f, pal.text)
         k.arrow(c, cx, cy, k.dp(5f), 0f, pal.accent)
         // range labels
         k.text(c, Fmt.dist(range, s.config.unit), cx + radius - k.dp(3f), cy - k.dp(4f), 9f, pal.text3, Paint.Align.RIGHT, Face.MEDIUM)
         k.text(c, Fmt.dist(range / 2, s.config.unit), cx + radius / 2f - k.dp(3f), cy - k.dp(4f), 9f, pal.text3, Paint.Align.RIGHT, Face.MEDIUM)
-        // legend
-        val ly = area.bottom - k.dp(9f)
-        var x = area.left + k.dp(12f)
-        fun legend(label: String, col: Int, kind: Int) {
-            when (kind) { 0 -> k.ring(c, x + k.dp(3f), ly - k.dp(3.5f), k.dp(3.4f), col, 1.5f); 2 -> k.polygon(c, col, x + k.dp(3f), ly - k.dp(7f), x + k.dp(6.5f), ly, x - k.dp(0.5f), ly); else -> k.circle(c, x + k.dp(3f), ly - k.dp(3.5f), k.dp(3f), col) }
-            k.text(c, label, x + k.dp(10f), ly, 9f, pal.text2, Paint.Align.LEFT, Face.MEDIUM)
-            x += k.measure(label, 9f, Face.MEDIUM) + k.dp(24f)
-        }
-        legend("MAP", pal.good, 0); legend("CAM", pal.accent, 1); legend("DENM", pal.warn, 2)
+        return RadarDisc(cx, cy, radius, range, s.courseDeg)
     }
 
     private fun norm(deg: Double): Double { var d = deg % 360.0; if (d > 180) d -= 360.0; if (d < -180) d += 360.0; return d }

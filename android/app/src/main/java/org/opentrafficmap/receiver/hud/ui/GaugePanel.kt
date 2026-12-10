@@ -31,6 +31,19 @@ class GaugePanel(private val k: Kit) {
         return Fmt.niceCeil(max(minTop, max(want, min(limit, want * 1.3))), step)
     }
 
+    /**
+     * The speed to show in this frame. While the motion sensors carry the speed, the snapshot (10 Hz) is
+     * extrapolated to the frame with the smoothed acceleration, so the number counts up at the display's rate
+     * when accelerating hard instead of in 10 Hz steps; the gauge then asks for a redraw every frame.
+     */
+    private fun displaySpeed(s: HudSnapshot): Double {
+        if (!s.fused || !s.hasFix) return s.speedMps
+        val acc = s.accelMps2
+        if (abs(acc) < 0.3) return s.speedMps
+        k.animating = true
+        return max(0.0, s.speedMps + acc * k.frameLagS)
+    }
+
     private fun ang(frac: Double): Float = (start + sweep * frac.coerceIn(0.0, 1.0)).toFloat()
 
     fun draw(c: Canvas, area: RectF, s: HudSnapshot) {
@@ -41,7 +54,8 @@ class GaugePanel(private val k: Kit) {
         val cy = area.top + area.height() * 0.5f - radius * 0.02f
         val sw = radius * 0.105f
         val pal = k.pal
-        val v = unit.fromMps(s.speedMps)
+        val speed = displaySpeed(s)
+        val v = unit.fromMps(speed)
         val frac = (v / top).coerceIn(0.0, 1.0)
         val adv = s.approach?.advice
 
@@ -107,7 +121,7 @@ class GaugePanel(private val k: Kit) {
         }
 
         // the number
-        val text = Fmt.speed(s.speedMps, unit, 1)
+        val text = Fmt.speed(speed, unit, 1)
         val dot = text.indexOf('.')
         val intPart = if (dot >= 0) text.substring(0, dot) else text
         val decPart = if (dot >= 0) text.substring(dot) else ""

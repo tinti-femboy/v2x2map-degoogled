@@ -112,3 +112,8 @@ class Path() {
 
     enum class Direction { CW, CCW }
 }
+
+/** Only what the HUD uses: the clip operations. */
+class Region {
+    enum class Op { DIFFERENCE, INTERSECT, UNION, XOR, REVERSE_DIFFERENCE, REPLACE }
+}

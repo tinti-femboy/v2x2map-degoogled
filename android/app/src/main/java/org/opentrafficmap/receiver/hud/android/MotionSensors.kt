@@ -16,14 +16,17 @@ import android.os.SystemClock
  * on the handlebar, in a pocket or in a bag gives the same numbers. (A phone that moves around in a bag is
  * caught by the trust check against GPS, not here.)
  *
- * Needs a rotation-vector sensor and an accelerometer; the linear-acceleration sensor is preferred, the raw
- * accelerometer works as well because gravity only affects the vertical world axis. Samples are delivered at
+ * Needs a rotation-vector sensor and an accelerometer; the raw accelerometer is preferred because gravity
+ * only affects the vertical world axis, so the horizontal components are the vehicle's acceleration. Samples are delivered at
  * about 50 Hz on a background thread, stamped on the wall clock (sensor events carry elapsed-realtime time).
  */
 class MotionSensors(ctx: Context, private val sink: (tMs: Long, aEast: Double, aNorth: Double, yawRateUp: Double) -> Unit) : SensorEventListener {
 
     private val sm = ctx.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private val accel: Sensor? = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+    // The raw accelerometer rotated by the rotation vector equals what the linear-acceleration sensor reports, but
+    // some vendors build that one with a low-pass gravity filter that eats a sustained acceleration (a car
+    // pulling away for several seconds), so the raw sensor is preferred.
+    private val accel: Sensor? = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
     private val rotation: Sensor? = sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
     private val gyro: Sensor? = sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
 

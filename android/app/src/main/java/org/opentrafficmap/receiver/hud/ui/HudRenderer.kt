@@ -2,6 +2,8 @@ package org.opentrafficmap.receiver.hud.ui
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Region
 import android.graphics.RectF
 import org.opentrafficmap.receiver.hud.HudSnapshot
 import kotlin.math.max
@@ -14,6 +16,10 @@ class UiState(
     val palette: HudPalette,
     /** Clock for pulses and sweeps, in ms; the host passes the display's frame time. -1 = use the snapshot's clock. */
     val animMs: Long = -1L,
+    /** Wall-clock time of this frame (same clock as the snapshot's `nowMs`); -1 = unknown, no extrapolation. */
+    val wallMs: Long = -1L,
+    /** A map is drawn behind the HUD and should show through the radar disc. */
+    val mapBehind: Boolean = false,
 )
 
 /**
@@ -41,6 +47,10 @@ class HudRenderer(density: Float, text: HudText) {
     /** Rect of the close button, valid after [draw]; the view uses it for hit testing. */
     val closeRect = RectF()
 
+    /** The radar disc of the last [draw] of the V2X page (null on other pages): the host aligns a map with it. */
+    var radarDisc: NetworkPanels.RadarDisc? = null; private set
+    private val holePath = Path()
+
     /** True when the last [draw] showed something that moves: the host should keep redrawing every frame. */
     val animating: Boolean get() = kit.animating
 
@@ -50,20 +60,36 @@ class HudRenderer(density: Float, text: HudText) {
         kit.pal = ui.palette
         kit.animating = false
         animMs = if (ui.animMs >= 0) ui.animMs else s?.nowMs ?: 0L
+        kit.frameLagS = if (ui.wallMs >= 0 && s != null) ((ui.wallMs - s.nowMs) / 1000.0).coerceIn(0.0, 0.15) else 0.0
         val pal = kit.pal
-        kit.rect(c, 0f, 0f, w, h, pal.bg)
-        if (s == null) return
+        radarDisc = null
+        // With a map behind the HUD, everything is drawn with the radar disc cut out of the clip, so the map shows
+        // through it; the disc itself is drawn afterwards as a translucent veil.
         val landscape = w > h * 1.15f
         val m = kit.dp(12f)
         val topBar = kit.dp(44f)
+        val body = RectF(m, m + topBar + kit.dp(8f), w - m, h - m)
+        val cut: NetworkPanels.RadarDisc? =
+            if (s != null && ui.mapBehind && ui.page >= 2) network.radarGeometry(networkRects(body, landscape)[2]) else null
+        val save = c.save()
+        if (cut != null) {
+            holePath.reset(); holePath.addCircle(cut.cx, cut.cy, cut.radius - kit.dp(0.75f), Path.Direction.CW)
+            c.clipPath(holePath, Region.Op.DIFFERENCE)
+        }
+        kit.rect(c, 0f, 0f, w, h, pal.bg)
+        if (s == null) { c.restoreToCount(save); return }
         area.set(m, m, w - m, m + topBar)
         drawTopBar(c, area, s, ui)
 
-        val body = RectF(m, m + topBar + kit.dp(8f), w - m, h - m)
         when (ui.page) {
             0 -> drawRide(c, body, s, landscape)
             1 -> drawAnalysis(c, body, s, landscape)
-            else -> drawNetwork(c, body, s, landscape)
+            else -> drawNetwork(c, body, s, landscape, cut != null)
+        }
+        c.restoreToCount(save)
+        if (ui.page >= 2) {
+            // the veil, rings, objects and rider go on top of the (cut-out) map
+            radarDisc = network.radarDisc(c, networkRects(body, landscape)[2], s, animMs, cut != null, s.config.radarMapAlpha.toFloat())
         }
     }
 
@@ -169,26 +195,39 @@ class HudRenderer(density: Float, text: HudText) {
         }
     }
 
-    private fun drawNetwork(c: Canvas, body: RectF, s: HudSnapshot, landscape: Boolean) {
+    private val netRects = Array(4) { RectF() }
+
+    /** Rects of the V2X page: rate chart, statistics, radar, alerts. */
+    private fun networkRects(body: RectF, landscape: Boolean): Array<RectF> {
         val gap = kitDp(8f)
+        val (chart, stats, radar, alerts) = netRects
         if (!landscape) {
             val statsH = kitDp(112f)
             var y = body.top
             val chartH = kitDp(176f)
-            a.set(body.left, y, body.right, y + chartH); network.rateChart(c, a, s); y += chartH + gap
-            a.set(body.left, y, body.right, y + statsH); network.netStats(c, a, s, 3); y += statsH + gap
+            chart.set(body.left, y, body.right, y + chartH); y += chartH + gap
+            stats.set(body.left, y, body.right, y + statsH); y += statsH + gap
             val rest = body.bottom - y
             val radarH = rest * 0.52f
-            a.set(body.left, y, body.right, y + radarH); network.radar(c, a, s, animMs); y += radarH + gap
-            a.set(body.left, y, body.right, body.bottom); network.alerts(c, a, s)
+            radar.set(body.left, y, body.right, y + radarH); y += radarH + gap
+            alerts.set(body.left, y, body.right, body.bottom)
         } else {
             val colW = (body.width() - gap * 2) / 3f
             val statsH = kitDp(104f)
-            a.set(body.left, body.top, body.left + colW, body.bottom - statsH - gap); network.rateChart(c, a, s)
-            a.set(body.left, body.bottom - statsH, body.left + colW, body.bottom); network.netStats(c, a, s, 3)
-            a.set(body.left + colW + gap, body.top, body.left + colW * 2 + gap, body.bottom); network.radar(c, a, s, animMs)
-            a.set(body.left + (colW + gap) * 2, body.top, body.right, body.bottom); network.alerts(c, a, s)
+            chart.set(body.left, body.top, body.left + colW, body.bottom - statsH - gap)
+            stats.set(body.left, body.bottom - statsH, body.left + colW, body.bottom)
+            radar.set(body.left + colW + gap, body.top, body.left + colW * 2 + gap, body.bottom)
+            alerts.set(body.left + (colW + gap) * 2, body.top, body.right, body.bottom)
         }
+        return netRects
+    }
+
+    private fun drawNetwork(c: Canvas, body: RectF, s: HudSnapshot, landscape: Boolean, mapBehind: Boolean) {
+        val (chart, stats, radar, alerts) = networkRects(body, landscape)
+        network.rateChart(c, chart, s)
+        network.netStats(c, stats, s, 3)
+        network.radarFrame(c, radar, s, mapBehind)
+        network.alerts(c, alerts, s)
     }
 
     private fun kitDp(v: Float) = kit.dp(v)

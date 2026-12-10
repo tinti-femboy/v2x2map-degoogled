@@ -20,6 +20,9 @@ class Kit(val density: Float, var pal: HudPalette, val text: HudText) {
 
     private val p = Paint().apply { isAntiAlias = true }
 
+    /** Seconds between the snapshot being taken and this frame being drawn (0 when unknown); lets fast-moving numbers be extrapolated. */
+    var frameLagS: Double = 0.0
+
     /** Set by a panel while it draws something that moves; the host then redraws on every display frame. */
     var animating = false
     val path = Path()

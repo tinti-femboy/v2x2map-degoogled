@@ -101,15 +101,41 @@ var previewTheme = HudTheme.DARK
 var previewGerman = false
 
 /** Returns whether the frame contains something that moves, i.e. whether the Android view would keep redrawing. */
-fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: Float, theme: HudTheme = previewTheme, demo: Boolean = true, german: Boolean = previewGerman, animMs: Long = -1L): Boolean {
+fun render(file: File, snap: HudSnapshot?, page: Int, w: Int, h: Int, density: Float, theme: HudTheme = previewTheme, demo: Boolean = true, german: Boolean = previewGerman, animMs: Long = -1L, mapBehind: Boolean = false, wallMs: Long = -1L): Boolean {
     val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
     val c = Canvas(img)
+    if (mapBehind) fakeMap(c, w, h, snap?.courseDeg ?: 0.0)
     val r = HudRenderer(density, HudText.of(german))
-    r.draw(c, w.toFloat(), h.toFloat(), snap, UiState(page, demo, HudPalette.of(theme), animMs))
+    r.draw(c, w.toFloat(), h.toFloat(), snap, UiState(page, demo, HudPalette.of(theme), animMs, wallMs, mapBehind))
     c.dispose()
     ImageIO.write(img, "png", file)
     println("wrote $file")
     return r.animating
+}
+
+/**
+ * Stands in for the MapLibre map that lies behind the HUD on a phone: a street grid turned to the heading, drawn
+ * before the HUD. Where the HUD does not paint (the cut-out radar disc) it stays visible, through the veil.
+ */
+fun fakeMap(c: Canvas, w: Int, h: Int, headingDeg: Double) {
+    val p = android.graphics.Paint()
+    p.color = 0xFF2B3A33.toInt(); c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+    c.save()
+    c.rotate((-headingDeg).toFloat(), w / 2f, h / 2f)
+    val roadPaint = android.graphics.Paint().also { it.style = android.graphics.Paint.Style.STROKE }
+    var x = -w * 1.0f
+    while (x < w * 2f) {
+        val major = ((x / 90f).toInt() % 3 == 0)
+        roadPaint.color = if (major) 0xFFE8D9A0.toInt() else 0xFFB9C4CC.toInt(); roadPaint.strokeWidth = if (major) 10f else 5f
+        c.drawLine(x, -h * 1.0f, x + 40f, h * 2f, roadPaint); x += 90f
+    }
+    var y = -h * 1.0f
+    while (y < h * 2f) {
+        roadPaint.color = 0xFFB9C4CC.toInt(); roadPaint.strokeWidth = 5f
+        c.drawLine(-w * 1.0f, y, w * 2f, y + 30f, roadPaint); y += 110f
+    }
+    p.color = 0xFF5C7A9E.toInt(); c.drawRect(w * 0.55f, h * 0.62f, w * 0.85f, h * 0.7f, p)   // a pond
+    c.restore()
 }
 
 fun main(args: Array<String>) {
@@ -174,6 +200,17 @@ fun main(args: Array<String>) {
             render(File(out, "page1-approach.png"), s, 1, pw, ph, density)
             render(File(out, "page2-approach.png"), s, 2, pw, ph, density)
         } else println("approach scenario not reached")
+    }
+    // the V2X page with the map behind the radar (the map is a stand-in here), the same without it, and German
+    if (want("radar")) {
+        val m = runFor(DemoRide.Mode.MIXED, 0, 300)
+        val s = m.engine.snapshot(m.nowMs)
+        for (map in listOf(false, true)) {
+            val tag = if (map) "map" else "plain"
+            render(File(out, "radar-$tag.png"), s, 2, pw, ph, density, mapBehind = map, animMs = 1000L)
+            render(File(out, "radar-$tag-land.png"), s, 2, ph, pw, density, mapBehind = map, animMs = 1000L)
+        }
+        render(File(out, "radar-map-de.png"), s, 2, pw, ph, density, german = true, mapBehind = true, animMs = 1000L)
     }
     if (want("idle")) {
         val eng = HudEngine(HudConfig())

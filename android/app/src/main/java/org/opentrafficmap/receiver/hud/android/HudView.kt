@@ -48,6 +48,13 @@ class HudView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
     var mirror: Boolean = false
         set(v) { field = v; invalidate() }
 
+    /** A map lies behind this view and should show through the radar disc (set by the host once it follows the radar). */
+    var mapBehind: Boolean = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
+    /** Where the radar disc was drawn last (V2X page), in this view's pixels; null on other pages. */
+    val radarDisc: org.opentrafficmap.receiver.hud.ui.NetworkPanels.RadarDisc? get() = renderer.radarDisc
+
     private val german = (context.resources.configuration.locales[0]?.language ?: "en") == "de"
     private val renderer = HudRenderer(context.resources.displayMetrics.density, HudText.of(german))
 
@@ -96,7 +103,7 @@ class HudView @JvmOverloads constructor(context: Context, attrs: AttributeSet? =
         val save = canvas.save()
         if (mirror) canvas.scale(-1f, 1f, width / 2f, height / 2f)
         renderer.draw(canvas, width.toFloat(), height.toFloat(), snapshot,
-            UiState(page, demo, HudPalette.of(theme, ambientDark), drawingTime))
+            UiState(page, demo, HudPalette.of(theme, ambientDark), drawingTime, System.currentTimeMillis(), mapBehind && !mirror))
         canvas.restoreToCount(save)
         // Pulses and sweeps run off the display's frame clock; the 10 Hz data tick alone would make them stutter.
         if (renderer.animating) postInvalidateOnAnimation()

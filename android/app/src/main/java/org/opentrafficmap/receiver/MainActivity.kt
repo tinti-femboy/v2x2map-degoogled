@@ -167,6 +167,7 @@ class MainActivity : AppCompatActivity() {
         hud = HudHost(this, binding.hudView, object : HudHost.Callbacks {
             override fun onHudClosed() = onHudClosedUi()
             override fun onHudSettings() { startActivity(Intent(this@MainActivity, HudSettingsActivity::class.java)) }
+            override fun onHudMapHint(hint: HudHost.MapHint?): Boolean = applyHudMapHint(hint)
         })
         onBackPressedDispatcher.addCallback(this, hudBackCallback)
         binding.fabHud.setOnClickListener { openHud(false) }
@@ -493,6 +494,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun rotateMapTo(bearing: Float) {
+        if (hudMapHint) return
         val map = mapLibreMap ?: return
         map.easeCamera(CameraUpdateFactory.newCameraPosition(
             CameraPosition.Builder().bearing(bearing.toDouble()).build()), 900)
@@ -660,8 +662,74 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ------------------------------------------ Map behind the HUD radar
+
+    /** True while the HUD radar steers the map camera; the follow and compass modes keep their hands off then. */
+    @Volatile private var hudMapHint = false
+    private var hintSaved: CameraPosition? = null
+    private var hintCompass = true
+    private var hintZoomCorr = 0.0
+
+    /**
+     * The V2X page of the HUD shows the map faintly through its radar disc. For that the map is centred on the
+     * rider's position at the disc's centre, turned to the heading the app believes and scaled so that the disc's
+     * rim is as far away as the radar says. Returns whether the map is following; null releases it again.
+     */
+    private fun applyHudMapHint(h: HudHost.MapHint?): Boolean {
+        val map = mapLibreMap ?: return false
+        if (h == null) {
+            if (hudMapHint) {
+                hudMapHint = false
+                map.uiSettings.isCompassEnabled = hintCompass
+                hintSaved?.let { map.moveCamera(CameraUpdateFactory.newCameraPosition(it)) }
+                hintSaved = null
+            }
+            return false
+        }
+        val mv = binding.map
+        if (map.style == null || mv.width == 0 || mv.height == 0 || h.rangeM <= 0.0) return false
+        if (!hudMapHint) {
+            hintSaved = map.cameraPosition
+            hintCompass = map.uiSettings.isCompassEnabled
+            map.uiSettings.isCompassEnabled = false
+            hintZoomCorr = 0.0
+            hudMapHint = true
+        }
+        // the disc's centre in the map view's own pixels (the HUD covers the whole window, the map maybe not)
+        val a = IntArray(2); val b = IntArray(2)
+        h.hud.getLocationInWindow(a); mv.getLocationInWindow(b)
+        val dx = (a[0] - b[0] + h.cx) - mv.width / 2.0
+        val dy = (a[1] - b[1] + h.cy) - mv.height / 2.0
+
+        // physical pixels per metre the rim needs; MapLibre zoom 0 is 512 dp across the world
+        val ppm = h.radiusPx / h.rangeM
+        val dens = resources.displayMetrics.density.toDouble()
+        val here = LatLng(h.lat, h.lon)
+        val north100 = LatLng(h.lat + 100.0 / 111_320.0, h.lon)
+        fun place(zoom: Double, target: LatLng) = map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            CameraPosition.Builder().target(target).zoom(zoom.coerceIn(1.0, 21.5)).bearing(h.bearingDeg).tilt(0.0).build()))
+        val zoom0 = Math.log(ppm / dens * 78271.516964 * Math.cos(Math.toRadians(h.lat))) / Math.log(2.0) + hintZoomCorr
+        place(zoom0, here)
+        // measure the scale actually obtained and correct it, so the map's scale cannot disagree with the rings
+        val p0 = map.projection.toScreenLocation(here); val p1 = map.projection.toScreenLocation(north100)
+        val got = Math.hypot((p1.x - p0.x).toDouble(), (p1.y - p0.y).toDouble())
+        var zoom = zoom0
+        if (got > 1.0) {
+            val err = Math.log(ppm * 100.0 / got) / Math.log(2.0)
+            hintZoomCorr = (hintZoomCorr + err).coerceIn(-4.0, 4.0)
+            if (Math.abs(err) > 0.03) { zoom = zoom0 + err; place(zoom, here) }
+        }
+        // put the rider where the disc is: aim the camera at the point that is now dx/dy away on the other side
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+            val q = map.projection.fromScreenLocation(android.graphics.PointF((mv.width / 2.0 - dx).toFloat(), (mv.height / 2.0 - dy).toFloat()))
+            place(zoom, q)
+        }
+        return true
+    }
+
     /** Pan only — zoom is never changed here. */
     private fun followLocation(loc: Location) {
+        if (hudMapHint) return
         mapLibreMap?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(loc.latitude, loc.longitude)))
     }
 

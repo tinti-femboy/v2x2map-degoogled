@@ -20,6 +20,7 @@ import org.opentrafficmap.receiver.hud.DemoAssets
 import org.opentrafficmap.receiver.hud.DemoRide
 import org.opentrafficmap.receiver.hud.HudConfig
 import org.opentrafficmap.receiver.hud.HudEngine
+import org.opentrafficmap.receiver.hud.HudSnapshot
 import org.opentrafficmap.receiver.hud.HudTheme
 import org.opentrafficmap.receiver.isNightUi
 import org.opentrafficmap.receiver.hud.RiderFix
@@ -37,9 +38,21 @@ class HudHost(
     private val callbacks: Callbacks,
 ) : HudView.Listener {
 
+    /**
+     * Where the map behind the HUD should look so that it lines up with the radar disc: centred on the rider,
+     * turned to the heading the app believes (heading up, like the radar), scaled so that the disc's rim is
+     * [rangeM] metres away. The disc is given in the HUD view's own pixels.
+     */
+    class MapHint(
+        val lat: Double, val lon: Double, val bearingDeg: Double,
+        val hud: View, val cx: Float, val cy: Float, val radiusPx: Float, val rangeM: Double,
+    )
+
     interface Callbacks {
         fun onHudClosed()
         fun onHudSettings()
+        /** Align the map with the radar ([hint]) or release it (null). Returns true while the map follows the hint. */
+        fun onHudMapHint(hint: MapHint?): Boolean = false
     }
 
     private val ctx: Context = activity
@@ -50,6 +63,8 @@ class HudHost(
     val live = HudEngine(HudPrefs.load(ctx))
     private var demoEngine: HudEngine? = null
     private var demoRide: DemoRide? = null
+
+    private var mapHintActive = false
 
     var visible = false; private set
     private var demo = false
@@ -152,6 +167,7 @@ class HudHost(
         if (!visible) return
         visible = false
         handler.removeCallbacks(tick)
+        releaseMapHint()
         view.visibility = View.GONE
         view.snapshot = null
         restoreWindow()
@@ -162,6 +178,7 @@ class HudHost(
     /** Activity paused: stop animating, keep the engine. */
     fun pause() {
         handler.removeCallbacks(tick)
+        releaseMapHint()
         unregisterLight()
         motionSensors.stop()
     }
@@ -183,10 +200,31 @@ class HudHost(
             val now = System.currentTimeMillis()
             val eng = if (demo) demoEngine ?: live else live
             if (demo) demoRide?.tick(now)
-            view.snapshot = eng.snapshot(now)
+            val snap = eng.snapshot(now)
+            view.snapshot = snap
+            updateMapHint(snap)
             cues.handle(eng.drainEvents(), config)
             handler.postDelayed(this, 100L)
         }
+    }
+
+    /**
+     * On the V2X page the map behind the HUD follows the radar: same centre, same heading, same scale. Only for
+     * the live HUD with a fix (the demo rides in an imaginary place) and not mirrored (the map cannot be).
+     */
+    private fun updateMapHint(s: HudSnapshot) {
+        val disc = view.radarDisc
+        val lat = s.lat; val lon = s.lon
+        val want = visible && !demo && config.radarMap && !config.mirror && view.page >= 2 && s.hasFix && lat != null && lon != null && disc != null
+        if (!want) { releaseMapHint(); return }
+        val ok = callbacks.onHudMapHint(MapHint(lat!!, lon!!, s.courseDeg ?: 0.0, view, disc!!.cx, disc.cy, disc.radius, disc.rangeM))
+        mapHintActive = mapHintActive || ok
+        view.mapBehind = ok
+    }
+
+    private fun releaseMapHint() {
+        if (mapHintActive) { callbacks.onHudMapHint(null); mapHintActive = false }
+        view.mapBehind = false
     }
 
     // ------------------------------------------------------------------ window

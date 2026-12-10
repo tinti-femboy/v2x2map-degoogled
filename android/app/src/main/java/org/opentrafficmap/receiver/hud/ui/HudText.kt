@@ -79,6 +79,9 @@ enum class S(val en: String, val de: String) {
     CH_NO_APPROACH("ride towards a signalised intersection", "auf eine Ampel zufahren"),
     CH_MSGS("MESSAGES PER SECOND", "NACHRICHTEN PRO SEKUNDE"),
     CH_RADAR("RADAR", "RADAR"),
+    HEADING("HDG", "KURS"),
+    HEADING_UNKNOWN("no heading yet", "noch kein Kurs"),
+    MAP_CREDIT("© OpenStreetMap", "© OpenStreetMap"),
     CH_ALERTS("ALERTS", "WARNUNGEN"),
     CH_NO_ALERTS("all quiet", "alles ruhig"),
     CH_AVG("avg", "Ø"),
@@ -117,6 +120,9 @@ enum class S(val en: String, val de: String) {
 interface HudText {
     fun t(k: S): String
 
+    /** Language of the texts (for things formatted rather than looked up, such as compass points). */
+    val german: Boolean get() = false
+
     /** Short description of a DENM cause for the alerts list. */
     fun cause(c: org.opentrafficmap.receiver.DenmParser.Cause): String
 
@@ -131,6 +137,7 @@ interface HudText {
         )
 
         fun of(german: Boolean): HudText = object : HudText {
+            override val german: Boolean get() = german
             override fun t(k: S): String = if (german) k.de else k.en
             override fun cause(c: org.opentrafficmap.receiver.DenmParser.Cause): String =
                 if (german) c.label() + c.sublabel().let { sub -> if (sub.isNotEmpty() && !sub.startsWith("/")) " $sub" else "" }
